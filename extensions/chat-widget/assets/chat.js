@@ -69,7 +69,7 @@
   const log = $(".cf-log");
   const form = $(".cf-form");
   const input = $(".cf-input");
-  const send = $(".cf-send");
+  const send = $(".cf-form .cf-send");
   const launcher = $(".cf-launcher");
   const unread = $(".cf-unread");
   if (cfg.launcherImage) launcher.querySelector("img").src = cfg.launcherImage;
