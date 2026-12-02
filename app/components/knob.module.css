@@ -1,0 +1,68 @@
+/* Polaris tokens live inside web components' shadow DOM, so each var() carries the Polaris value as a fallback. */
+.track {
+  --track-height: 1.25rem;
+  position: relative;
+  flex-shrink: 0;
+  height: var(--track-height);
+  width: 2rem;
+  background: var(--p-color-icon-secondary, #8a8a8a);
+  padding: 0.25rem;
+  box-shadow: inset 0 0.0625rem 0.25rem rgba(0, 0, 0, 0.05);
+  border: none;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: background var(--p-motion-duration-50, 50ms) var(--p-motion-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+.track:after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -0.0625rem;
+  right: -0.0625rem;
+  bottom: -0.0625rem;
+  left: -0.0625rem;
+  display: block;
+  pointer-events: none;
+  box-shadow: 0 0 0 -0.0625rem var(--p-color-border-focus, #005bd3);
+  transition: box-shadow var(--p-motion-duration-100, 100ms) var(--p-motion-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+  border-radius: calc(var(--p-border-radius-100, 0.25rem) + 0.0625rem);
+}
+
+.track:focus-visible {
+  outline: none;
+}
+
+.track:focus-visible:after {
+  box-shadow: 0 0 0 0.125rem var(--p-color-border-focus, #005bd3);
+}
+
+.track_on {
+  background: var(--p-color-bg-inverse, #303030);
+}
+
+.knob {
+  height: 0.75rem;
+  width: 0.75rem;
+  border-radius: 0.1875rem;
+  background: var(--p-color-bg-surface, #ffffff);
+  transition: transform var(--p-motion-duration-50, 50ms) var(--p-motion-ease, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+.knob_on {
+  transform: translate(100%);
+}
+
+.track:hover {
+  background: rgba(97, 97, 97, 1);
+}
+
+.track_on:hover {
+  background: rgba(48, 48, 48, 1);
+}
+
+.row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}

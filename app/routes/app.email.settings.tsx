@@ -5,10 +5,12 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getShopify } from "../shopify.server";
 import { getDb } from "../db.server";
 import { ensureSendingDomain, loadEmailSettings, parseSettingsForm, saveEmailSettings } from "../services/email/email.server";
+import { addCustomDomain, removeCustomDomain, verifyCustomDomain } from "../services/email/sending-domain.server";
 import { emailConfigured, fromAddress, type EmailEnv } from "../services/email/postshiba.server";
 import { FONTS, renderEmail, type Brand } from "../services/email/render";
 import { STARTERS } from "../services/email/starters";
 import { EmailPreview } from "../components/email-editor";
+import { KnobField } from "../components/knob";
 
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const env = context.cloudflare.env as EmailEnv;
@@ -19,22 +21,35 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   return {
     settings,
     sendingReady: emailConfigured(env),
-    fromPreview: settings.domainName ? fromAddress(settings.domainName, settings.fromName) : null,
+    fromPreview: settings.sendingDomain ? fromAddress(settings.sendingDomain, settings.fromName, settings.fromLocal) : null,
   };
 };
 
 export const action = async ({ request, context }: ActionFunctionArgs) => {
-  const env = context.cloudflare.env;
+  const env = context.cloudflare.env as EmailEnv;
   const { session } = await getShopify(env).authenticate.admin(request);
   const form = await request.formData();
-  if (form.get("intent") === "retry-domain") {
-    const db = getDb(env);
+  const intent = form.get("intent");
+  const db = getDb(env);
+  if (intent === "add-domain") {
+    const error = await addCustomDomain(env, db, session.shop, String(form.get("domain") ?? ""));
+    return error ? { ok: false as const, error } : { ok: true as const, message: "Domain added. Publish the DNS records, then verify." };
+  }
+  if (intent === "verify-domain") {
+    const result = await verifyCustomDomain(env, db, session.shop);
+    return "error" in result ? { ok: false as const, error: result.error } : { ok: true as const, message: result.ok };
+  }
+  if (intent === "remove-domain") {
+    await removeCustomDomain(env, db, session.shop);
+    return { ok: true as const, message: "Back to your ChatFlow sending address" };
+  }
+  if (intent === "retry-domain") {
     await ensureSendingDomain(env, db, session.shop, (await loadEmailSettings(db, session.shop)).domainStatus, true);
     return { ok: true as const, message: "Retrying domain setup" };
   }
   const parsed = parseSettingsForm(form);
   if ("error" in parsed) return { ok: false as const, error: parsed.error };
-  await saveEmailSettings(getDb(env), session.shop, parsed);
+  await saveEmailSettings(db, session.shop, parsed);
   return { ok: true as const };
 };
 
@@ -48,6 +63,7 @@ export default function EmailSettingsPage() {
   const fetcher = useFetcher<typeof action>();
   const [brand, setBrand] = useState<Brand>(settings.brand);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("rules");
+  const [customDomain, setCustomDomain] = useState("");
   const set = (key: keyof Brand) => (e: Event | React.SyntheticEvent) => setBrand((b) => ({ ...b, [key]: key === "buttonRadius" ? Number(value(e)) || 0 : value(e) }));
   const sample = STARTERS[0];
   const preview = useMemo(() => renderEmail({ blocks: sample.blocks, brand, previewText: "", shopName: settings.shopName, shopAddress: settings.shopAddress, appUrl: "", mode: "preview" }).html,
@@ -56,7 +72,7 @@ export default function EmailSettingsPage() {
   useEffect(() => {
     if (fetcher.state !== "idle" || !fetcher.data) return;
     if (fetcher.data.ok) shopify.toast.show(("message" in fetcher.data && fetcher.data.message) || "Settings saved");
-    else shopify.toast.show(fetcher.data.error, { isError: true });
+    else shopify.toast.show(fetcher.data.error ?? "Something went wrong", { isError: true });
   }, [fetcher.state, fetcher.data]);
 
   return (
@@ -78,6 +94,8 @@ export default function EmailSettingsPage() {
           <s-section heading="Sender">
             <s-stack gap="base">
               <s-text-field name="fromName" label="Sender name" defaultValue={settings.fromName} maxLength={80} details="Shown as the sender in your customers' inboxes." />
+              <s-text-field name="fromLocal" label="Sending address" defaultValue={settings.fromLocal ?? "hello"} maxLength={64}
+                suffix={settings.sendingDomain ? `@${settings.sendingDomain}` : undefined} details="The part before the @. Letters, numbers, dots, dashes and underscores." />
               <s-email-field name="replyTo" label="Reply-to email" defaultValue={settings.replyTo} details="Replies to your emails go here." />
               {fromPreview && <s-text color="subdued">Emails are sent from {fromPreview}</s-text>}
               {!sendingReady && <s-banner tone="warning">Email sending isn't connected yet. Your settings will apply once it is.</s-banner>}
@@ -92,14 +110,56 @@ export default function EmailSettingsPage() {
               )}
             </s-stack>
           </s-section>
+
+          <s-section heading="Use your own domain" subheading="Send from an address on your store's domain, like news@mail.yourstore.com. It builds trust and helps your emails reach the inbox.">
+            {settings.customDomainStatus === "verified" ? <s-badge slot="supplemental" tone="success">Verified</s-badge>
+              : settings.customDomainName ? <s-badge slot="supplemental" tone="warning">Waiting for DNS</s-badge> : null}
+            {!settings.customDomainName ? (
+              <s-stack direction="inline" gap="small-200" alignItems="end">
+                <s-text-field label="Domain" placeholder="mail.yourstore.com" value={customDomain} onInput={(e) => setCustomDomain(value(e))}
+                  details="We recommend a subdomain, so your store's existing email isn't affected." />
+                <s-button disabled={!customDomain || fetcher.state !== "idle"} onClick={() => fetcher.submit({ intent: "add-domain", domain: customDomain }, { method: "post" })}>Add domain</s-button>
+              </s-stack>
+            ) : (
+              <s-stack gap="base">
+                <s-paragraph>
+                  {settings.customDomainStatus === "verified"
+                    ? <>Emails are sent from <s-text type="strong">{settings.customDomainName}</s-text>. Keep these records in place.</>
+                    : <>Add these records at your domain provider for <s-text type="strong">{settings.customDomainName}</s-text>, then verify. DNS changes can take up to an hour.</>}
+                </s-paragraph>
+                <s-table variant="auto">
+                  <s-table-header-row>
+                    <s-table-header>Type</s-table-header>
+                    <s-table-header listSlot="primary">Name</s-table-header>
+                    <s-table-header>Value</s-table-header>
+                  </s-table-header-row>
+                  <s-table-body>
+                    {settings.customDomainRecords.map((r) => (
+                      <s-table-row key={`${r.type}-${r.name}`}>
+                        <s-table-cell>{r.type}</s-table-cell>
+                        <s-table-cell>{r.name}</s-table-cell>
+                        <s-table-cell>{r.content}</s-table-cell>
+                      </s-table-row>
+                    ))}
+                  </s-table-body>
+                </s-table>
+                <s-stack direction="inline" gap="small-200">
+                  {settings.customDomainStatus !== "verified" && (
+                    <s-button variant="primary" disabled={fetcher.state !== "idle"} onClick={() => fetcher.submit({ intent: "verify-domain" }, { method: "post" })}>Verify</s-button>
+                  )}
+                  <s-button tone="critical" variant="tertiary" disabled={fetcher.state !== "idle"}
+                    onClick={() => confirm(`Stop sending from ${settings.customDomainName}? Emails will come from your ChatFlow address instead.`) &&
+                      fetcher.submit({ intent: "remove-domain" }, { method: "post" })}>Remove domain</s-button>
+                </s-stack>
+              </s-stack>
+            )}
+          </s-section>
           </div>
 
           <div hidden={tab !== "rules"}>
           <s-section heading="Sending rules">
             <s-stack gap="base">
-              {/* React 18 sets custom-element props as attributes; s-switch reads only `checked`, and any value means on. */}
-              <s-switch name="smartSending" value="on" label="Smart Sending" details="Skip customers who received a marketing email recently."
-                {...(settings.smartSending ? { checked: true } : {})} />
+              <KnobField name="smartSending" label="Smart Sending" details="Skip customers who received a marketing email recently." defaultSelected={settings.smartSending} />
               <s-number-field name="smartSendingHours" label="Smart Sending window" suffix="hours" min={1} max={168} defaultValue={String(settings.smartSendingHours)}
                 details="Minimum hours between marketing emails to the same customer." />
             </s-stack>

@@ -4,9 +4,9 @@ import { getDb } from "../../db.server";
 import { emailCampaigns, emailSends, emailSettings, emailSubscribers, emailTemplates, shops } from "../../db/schema";
 import { getShopify } from "../../shopify.server";
 import { logger } from "../logger.server";
-import { sendAppEvent, type AppEvent } from "./app-events.server";
-import { emailConfigured, findBulk, fromAddress, sendBulk, sendOne, PostShibaError, type DeliveryEvent, type EmailEnv } from "./postshiba.server";
-import { domainStatusOf, provisionSending } from "./sending-domain.server";
+import { queueAppEvents, sendAppEvent, type AppEvent } from "./app-events.server";
+import { emailConfigured, findBulk, FROM_LOCAL, fromAddress, sendBulk, sendOne, PostShibaError, type DeliveryEvent, type EmailEnv } from "./postshiba.server";
+import { domainStatusOf, provisionSending, type DnsRecord } from "./sending-domain.server";
 import { DEFAULT_BRAND, parseBlocks, parseBrand, renderEmail, renderSubject, type Brand } from "./render";
 import { STARTERS } from "./starters";
 
@@ -34,7 +34,12 @@ async function shopProfile(db: AppDb, shop: string) {
 }
 
 export type EmailSettings = { fromName: string; replyTo: string; brand: Brand; smartSending: boolean; smartSendingHours: number; syncStatus: string; syncedAt: Date | null };
-type SendingIdentity = { tenantId: string | null; domainName: string | null; domainStatus: string | null; domainError: string | null };
+type SendingIdentity = {
+  tenantId: string | null; domainName: string | null; domainStatus: string | null; domainError: string | null;
+  fromLocal: string | null; customDomainName: string | null; customDomainStatus: string | null; customDomainRecords: DnsRecord[];
+  /** The domain mail goes out from: the merchant's own once verified, otherwise their ChatFlow subdomain. */
+  sendingDomain: string | null;
+};
 
 export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailSettings & SendingIdentity & { shopName: string; shopAddress: string }> {
   const [row, profile] = await Promise.all([db.query.emailSettings.findFirst({ where: eq(emailSettings.shop, shop) }), shopProfile(db, shop)]);
@@ -50,13 +55,20 @@ export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailS
     domainName: row?.domainName ?? null,
     domainStatus: domainStatusOf(row),
     domainError: row?.domainError ?? null,
+    fromLocal: row?.fromLocal ?? null,
+    customDomainName: row?.customDomainName ?? null,
+    customDomainStatus: row?.customDomainStatus ?? null,
+    customDomainRecords: (row?.customDomainRecords ?? []) as DnsRecord[],
+    sendingDomain: row?.customDomainStatus === "verified" ? row.customDomainName : row?.domainName ?? null,
     shopName: profile.name,
     shopAddress: profile.address,
   };
 }
 
-export function parseSettingsForm(form: FormData): { error: string } | Omit<EmailSettings, "syncStatus" | "syncedAt"> {
+export function parseSettingsForm(form: FormData): { error: string } | (Omit<EmailSettings, "syncStatus" | "syncedAt"> & { fromLocal: string }) {
   const fromName = String(form.get("fromName") ?? "").trim().slice(0, 80);
+  const fromLocal = String(form.get("fromLocal") ?? "hello").trim().toLowerCase();
+  if (!FROM_LOCAL.test(fromLocal)) return { error: "The sending address can use letters, numbers, dots, dashes and underscores." };
   const replyTo = String(form.get("replyTo") ?? "").trim().slice(0, 200);
   if (!fromName) return { error: "Enter a sender name." };
   if (replyTo && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(replyTo)) return { error: "Enter a valid reply-to email address." };
@@ -64,7 +76,7 @@ export function parseSettingsForm(form: FormData): { error: string } | Omit<Emai
   if (!Number.isFinite(hours) || hours < 1 || hours > 168) return { error: "Smart Sending window must be between 1 and 168 hours." };
   let brand: unknown = {};
   try { brand = JSON.parse(String(form.get("brand") ?? "{}")); } catch { /* falls back to defaults */ }
-  return { fromName, replyTo, brand: parseBrand(brand), smartSending: form.get("smartSending") === "on", smartSendingHours: hours };
+  return { fromName, fromLocal, replyTo, brand: parseBrand(brand), smartSending: form.get("smartSending") === "on", smartSendingHours: hours };
 }
 
 export async function saveEmailSettings(db: AppDb, shop: string, values: Partial<typeof emailSettings.$inferInsert>) {
@@ -277,7 +289,7 @@ export async function sendTestEmail(env: EmailEnv, db: AppDb, shop: string, to: 
   const { html, text } = renderEmail({ blocks: parseBlocks(campaign.blocks), brand: settings.brand, previewText: campaign.previewText, shopName: settings.shopName, shopAddress: settings.shopAddress, appUrl: env.SHOPIFY_APP_URL, mode: "preview" });
   const subject = renderSubject(campaign.subject, { kind: "preview", shopName: settings.shopName });
   try {
-    await sendOne(env, { from: fromAddress(settings.domainName!, settings.fromName), tenant: settings.tenantId!, to: [to], subject: `[Test] ${subject}`, html, text, ...(settings.replyTo ? { reply_to: settings.replyTo } : {}) });
+    await sendOne(env, { from: fromAddress(settings.sendingDomain!, settings.fromName, settings.fromLocal), tenant: settings.tenantId!, to: [to], subject: `[Test] ${subject}`, html, text, ...(settings.replyTo ? { reply_to: settings.replyTo } : {}) });
     return { ok: true as const };
   } catch (error) {
     logger.error("email.test_send_failed", { shopDomain: shop, error, ...postShibaFields(error) });
@@ -358,7 +370,7 @@ async function sendCampaignBatch(env: QueueEnv, db: AppDb, campaignId: string) {
     // A retry after a timeout must not send twice.
     if (pending.length && !(await findBulk(env, reference))) {
       const result = await sendBulk(env, {
-        from: fromAddress(settings.domainName!, settings.fromName),
+        from: fromAddress(settings.sendingDomain!, settings.fromName, settings.fromLocal),
         tenant: settings.tenantId!,
         subject: renderSubject(campaign.subject, { kind: "send" }),
         html: campaign.html,
@@ -378,7 +390,7 @@ async function sendCampaignBatch(env: QueueEnv, db: AppDb, campaignId: string) {
       });
       const ids = new Map(result.messages.map((m, i) => [pending[i].id, m.message_id]));
       for (const [id, messageId] of ids) await db.update(emailSends).set({ messageId }).where(eq(emailSends.id, id));
-      if (profile.id) await queueAppEvents(env, pending.map(s => ({ shopId: profile.id!, handle: "email_sent" as const, timestamp: new Date().toISOString(), key: `sent:${s.id}`, attributes: { message_type: "campaign" } })));
+      if (profile.id) await queueAppEvents(env, pending.map(s => ({ shopId: profile.id!, handle: "marketing.email_sent" as const, timestamp: new Date().toISOString(), key: `sent:${s.id}`, attributes: { message_type: "campaign" } })));
     }
   }
 
@@ -392,11 +404,6 @@ async function sendCampaignBatch(env: QueueEnv, db: AppDb, campaignId: string) {
   if (!done) await env.EMAIL_QUEUE.send({ type: "campaign", campaignId });
 }
 
-async function queueAppEvents(env: QueueEnv, events: AppEvent[]) {
-  const messages = [];
-  for (let i = 0; i < events.length; i += 50) messages.push({ body: { type: "appEvents" as const, events: events.slice(i, i + 50) } });
-  for (let i = 0; i < messages.length; i += 100) await env.EMAIL_QUEUE.sendBatch(messages.slice(i, i + 100));
-}
 
 // ---------- tracking ----------
 
@@ -415,7 +422,7 @@ export async function trackOpen(env: QueueEnv, token: string) {
     .returning({ shop: emailSends.shop });
   if (!opened) return;
   const { id } = await shopProfile(db, opened.shop);
-  if (id) await queueAppEvents(env, [{ shopId: id, handle: "email_opened", timestamp: new Date().toISOString(), key: `open:${token}` }]);
+  if (id) await queueAppEvents(env, [{ shopId: id, handle: "marketing.email_opened", timestamp: new Date().toISOString(), key: `open:${token}` }]);
 }
 
 /** Returns the destination URL, or null for an unknown token or link. */
@@ -429,7 +436,7 @@ export async function trackClick(env: QueueEnv, token: string, index: number) {
   await db.update(emailSends).set({ clicks: sql`${emailSends.clicks} + 1`, clickedAt: sql`coalesce(${emailSends.clickedAt}, ${now.toISOString()}::timestamptz)`, openedAt: sql`coalesce(${emailSends.openedAt}, ${now.toISOString()}::timestamptz)` })
     .where(eq(emailSends.id, send.id));
   if (!send.clickedAt && send.shopId) {
-    await queueAppEvents(env, [{ shopId: send.shopId, handle: "email_clicked", timestamp: now.toISOString(), key: `click:${send.id}`, attributes: { link_domain: new URL(url).hostname.slice(0, 128) } }]);
+    await queueAppEvents(env, [{ shopId: send.shopId, handle: "marketing.email_clicked", timestamp: now.toISOString(), key: `click:${send.id}`, attributes: { link_domain: new URL(url).hostname.slice(0, 128) } }]);
   }
   return url;
 }
@@ -441,7 +448,7 @@ export async function unsubscribe(env: QueueEnv, token: string) {
   if (!send.unsubscribedAt) {
     await db.update(emailSends).set({ unsubscribedAt: new Date() }).where(eq(emailSends.id, send.id));
     await setConsent(env, db, send.shop, send.customerId, false);
-    if (send.shopId) await queueAppEvents(env, [{ shopId: send.shopId, handle: "email_unsubscribed", timestamp: new Date().toISOString(), key: `unsub:${send.id}`, attributes: { consent_state: "unsubscribed" } }]);
+    if (send.shopId) await queueAppEvents(env, [{ shopId: send.shopId, handle: "marketing.email_unsubscribed", timestamp: new Date().toISOString(), key: `unsub:${send.id}`, attributes: { consent_state: "unsubscribed" } }]);
   }
   return true;
 }
@@ -459,12 +466,12 @@ export async function applyDeliveryEvents(env: QueueEnv, events: DeliveryEvent[]
     let handle: AppEvent["handle"] | null = null;
     let optOut = false;
     switch (event.event) {
-      case "delivered": set = { status: "delivered", deliveredAt: at }; handle = "email_delivered"; break;
+      case "delivered": set = { status: "delivered", deliveredAt: at }; handle = "marketing.email_delivered"; break;
       case "deferred": set = { status: "deferred", error: reason }; break;
-      case "bounce": set = { status: "bounced", bouncedAt: at, error: reason }; handle = "email_bounced"; break;
+      case "bounce": set = { status: "bounced", bouncedAt: at, error: reason }; handle = "marketing.email_bounced"; break;
       case "dropped": set = { status: "dropped", error: reason }; break;
-      case "spamreport": set = { complainedAt: at }; handle = "email_marked_spam"; optOut = true; break;
-      case "unsubscribe": set = { unsubscribedAt: at }; handle = "email_unsubscribed"; optOut = true; break;
+      case "spamreport": set = { complainedAt: at }; handle = "marketing.email_marked_spam"; optOut = true; break;
+      case "unsubscribe": set = { unsubscribedAt: at }; handle = "marketing.email_unsubscribed"; optOut = true; break;
     }
     if (!set) continue;
     // A later "deferred" must not overwrite a final status.
@@ -496,7 +503,7 @@ export async function attributeOrder(env: QueueEnv, shop: string, order: Record<
   const revenue = Number(order.current_subtotal_price ?? order.subtotal_price ?? order.total_price) || 0;
   await db.update(emailSends).set({ orderId, revenue }).where(eq(emailSends.id, send.id));
   const { id } = await shopProfile(db, shop);
-  if (id) await queueAppEvents(env, [{ shopId: id, handle: "conversion_attributed", timestamp: placedAt.toISOString(), key: `order:${orderId}`, attributes: { order_id: orderId, attribution_model: "last_click" } }]);
+  if (id) await queueAppEvents(env, [{ shopId: id, handle: "marketing.conversion_attributed", timestamp: placedAt.toISOString(), key: `order:${orderId}`, attributes: { order_id: orderId, attribution_model: "last_click" } }]);
 }
 
 // ---------- queue consumer ----------

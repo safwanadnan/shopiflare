@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { getDb } from "../db.server";
 import { getShopify } from "../shopify.server";
 import { isConversationId, isWebConversation, listMessages, parseBody, sendMessage } from "../services/chat.server";
+import { messageActivity } from "../services/chat-analytics.server";
 import { publishMessage, signWidgetToken } from "../services/realtime.server";
 
 // Storefront widget API, reached through the app proxy (/apps/chatflow/chat) so Shopify signs the shop.
@@ -49,6 +50,6 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   if (!(await isWebConversation(db, shop, conversation))) return Response.json({ error: "Invalid conversation" }, { status: 400 });
 
   const message = await sendMessage(db, shop, conversation, "visitor", body);
-  context.cloudflare.ctx.waitUntil(publishMessage(env, shop, message));
+  context.cloudflare.ctx.waitUntil(Promise.all([publishMessage(env, shop, message), messageActivity(env, db, shop, message)]));
   return Response.json({ message });
 };

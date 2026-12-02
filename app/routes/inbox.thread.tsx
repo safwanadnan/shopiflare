@@ -4,6 +4,7 @@ import { getInboxIdentity, isSameOrigin } from "../services/inbox-auth.server";
 import { isConversationId, parseBody, sendMessage } from "../services/chat.server";
 import { loadThread } from "../services/inbox.server";
 import { getContact, sendWhatsAppText, WhatsAppError, type WhatsAppEnv } from "../services/whatsapp.server";
+import { messageActivity } from "../services/chat-analytics.server";
 import { publishMessage } from "../services/realtime.server";
 
 // JSON endpoint behind the inbox: GET ?c= loads one conversation, POST sends a reply.
@@ -38,6 +39,6 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   } else {
     message = await sendMessage(db, identity.shop, conversation, "agent", body);
   }
-  context.cloudflare.ctx.waitUntil(publishMessage(env, identity.shop, message));
+  context.cloudflare.ctx.waitUntil(Promise.all([publishMessage(env, identity.shop, message), messageActivity(env, db, identity.shop, message)]));
   return Response.json({ ok: true, message });
 };

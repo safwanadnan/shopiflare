@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { getDb } from "../db.server";
+import { messageActivity } from "../services/chat-analytics.server";
 import { publishMessage } from "../services/realtime.server";
 import { handleWebhook, isConfigured, verifySignature, type WhatsAppEnv } from "../services/whatsapp.server";
 
@@ -62,6 +63,7 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   }
   // On failure Meta retries; storage is idempotent on the WhatsApp message ID.
   const changed = await handleWebhook(getDb(env), payload);
-  context.cloudflare.ctx.waitUntil(Promise.all(changed.map(({ shop, message }) => publishMessage(env, shop, message))));
+  const db = getDb(env);
+  context.cloudflare.ctx.waitUntil(Promise.all(changed.flatMap(({ shop, message }) => [publishMessage(env, shop, message), messageActivity(env, db, shop, message)])));
   return new Response(null, { status: 200 });
 };

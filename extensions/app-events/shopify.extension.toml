@@ -1,8 +1,7 @@
-# Email activity reported to Shopify Analytics (FROM app_events). See app/services/email/app-events.server.ts.
+# ChatFlow activity reported to Shopify Analytics (FROM app_events). Senders: app/services/email/app-events.server.ts and app/services/chat-analytics.server.ts.
 [[extensions]]
 type = "analytics_app_events"
 handle = "app-events"
-uid = "0ce77099-566d-5a01-f20f-276058f022b57444afe6"
 
 [[extensions.events]]
 name = "shopify.marketing.email_sent"
@@ -34,4 +33,28 @@ kind = "standard"
 
 [[extensions.events]]
 name = "shopify.marketing.conversion_attributed"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.whatsapp_sent"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.whatsapp_delivered"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.whatsapp_read"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.whatsapp_failed"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.support.ticket_created"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.support.first_response_sent"
 kind = "standard"

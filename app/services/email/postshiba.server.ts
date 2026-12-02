@@ -22,7 +22,7 @@ export class PostShibaError extends Error {
   }
 }
 
-async function call<T>(env: EmailEnv, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(env: EmailEnv, method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   path = path.replace(":team", env.POSTSHIBA_TEAM_ID ?? "");
   if (!emailConfigured(env)) throw new PostShibaError(0, "not_configured", "Email sending isn't set up yet.");
   const response = await fetch(`${BASE}${path}`, {
@@ -69,17 +69,19 @@ export async function findBulk(env: EmailEnv, reference: string) {
 export const sendOne = (env: EmailEnv, message: { from: string; tenant: string; to: string[]; subject: string; html: string; text: string; reply_to?: string }) =>
   call<{ id?: string }>(env, "POST", "/emails", message);
 
-/** "Store Name" <hello@store.chatflow.tech>, with the display name reduced to safe characters. */
-export function fromAddress(domain: string, fromName: string) {
+export const FROM_LOCAL = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/i;
+
+/** "Store Name" <hello@store.mail.usechatflow.com>, with the display name reduced to safe characters. */
+export function fromAddress(domain: string, fromName: string, local?: string | null) {
   const name = fromName.replace(/["\\<>\r\n]/g, "").trim().slice(0, 80);
-  return `${name ? `"${name}" ` : ""}<hello@${domain}>`;
+  return `${name ? `"${name}" ` : ""}<${local && FROM_LOCAL.test(local) ? local : "hello"}@${domain}>`;
 }
 
 // ---------- tenants and sending domains (https://www.postshiba.com/docs/guides/build-an-esp) ----------
 
 export type Tenant = { id: string; name: string };
 export type SendingDomain = {
-  id: string; name: string; sending_allowed: boolean; last_verification_error: string | null;
+  id: string; name: string; tenant_id: string; sending_allowed: boolean; last_verification_error: string | null;
   dkim_cname_host: string; dkim_cname_target: string | null; return_path_host: string; return_path_target: string;
   dmarc_host: string; dmarc_record: string;
 };
@@ -91,6 +93,7 @@ export const createDomain = (env: EmailEnv, name: string, tenantId: string) =>
 // The password is returned once and never needed: we send over HTTPS. The credential just has to exist.
 export const createCredential = (env: EmailEnv, tenantId: string) =>
   call<{ id: string }>(env, "POST", `/teams/:team/clusters/${encodeURIComponent(env.POSTSHIBA_CLUSTER_ID ?? "")}/smtp_credentials`, { smtp_credential: { tenant_id: tenantId } });
+export const deleteDomain = (env: EmailEnv, id: string) => call<unknown>(env, "DELETE", `/sending_domains/${encodeURIComponent(id)}`);
 export const verifyDomain = (env: EmailEnv, id: string) => call<SendingDomain>(env, "POST", `/sending_domains/${encodeURIComponent(id)}/verify`);
 
 export type DeliveryEvent = {

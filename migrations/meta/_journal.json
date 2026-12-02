@@ -29,6 +29,13 @@
       "when": 1796247136475,
       "tag": "20261202213216_email_credential",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796249165451,
+      "tag": "20261202220605_email_sender_address",
+      "breakpoints": true
     }
   ]
 }

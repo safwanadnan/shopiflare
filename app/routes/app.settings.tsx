@@ -3,6 +3,7 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getShopify } from "../shopify.server";
+import { KnobField } from "../components/knob";
 import { DAYS, MAX_AWAY, TIMES } from "../services/business-hours";
 import { loadSettings, parseSettingsForm, saveSettings } from "../services/business-hours.server";
 
@@ -59,11 +60,11 @@ export default function Settings() {
         <s-stack gap="base">
           <s-section heading="Business hours">
             <s-stack gap="base">
-              <s-checkbox
+              <KnobField
                 name="hoursEnabled"
                 label="Use business hours"
                 details={`Outside these hours, shoppers see your away message. Times are in your store's timezone (${settings.timezone}).`}
-                defaultChecked={settings.hoursEnabled}
+                defaultSelected={settings.hoursEnabled}
               />
               {DAYS.map(([key, name]) => (
                 <s-grid key={key} gridTemplateColumns="140px 1fr 1fr" gap="base" alignItems="center">

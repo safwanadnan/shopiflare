@@ -41,7 +41,11 @@ api_version = "2026-10"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_customers,read_orders,read_themes,write_app_proxy,write_customers"
+scopes = "read_customers,read_orders,read_reports,read_themes,write_app_proxy,write_customers"
+
+[access.admin]
+# Analytics UI metric cards query ShopifyQL from the browser through App Bridge.
+embedded_app_direct_api_access = true
 
 [auth]
 redirect_urls = [

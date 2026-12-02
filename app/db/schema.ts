@@ -275,6 +275,12 @@ export const emailSettings = pgTable("EmailSettings", {
   domainName: text("domainName"),
   domainStatus: text("domainStatus", { enum: ["provisioning", "ready", "failed"] }),
   domainError: text("domainError"),
+  // What merchants can change: the part before @, and optionally their own verified domain instead of ours.
+  fromLocal: text("fromLocal"),
+  customDomainId: text("customDomainId"),
+  customDomainName: text("customDomainName"),
+  customDomainStatus: text("customDomainStatus", { enum: ["pending", "verified"] }),
+  customDomainRecords: jsonb("customDomainRecords"),
   updatedAt: dateTime("updatedAt").notNull().defaultNow(),
 });
 

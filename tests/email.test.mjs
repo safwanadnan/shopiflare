@@ -123,7 +123,7 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
     assert.ok(sends.every(s => s.messageId));
     const [campaign] = await ctx.sql`SELECT status, recipients, html FROM "EmailCampaign" WHERE id = ${id}`;
     assert.deepEqual(campaign, { status: "sent", recipients: 2, html: null });
-    assert.ok(ctx.queued.some(j => j.type === "appEvents" && j.events.every(e => e.handle === "email_sent" && e.shopId === "77")));
+    assert.ok(ctx.queued.some(j => j.type === "appEvents" && j.events.every(e => e.handle === "marketing.email_sent" && e.shopId === "77")));
 
     const ann = sends[0].id;
     await email.trackOpen(ctx.env, ann);
@@ -218,6 +218,50 @@ test("provisioning creates the store's tenant and subdomain, publishes only its 
     await assert.rejects(publishDns(env, { ...domain, dmarc_host: "_dmarc.chatflow.tech" }), /Unexpected DNS records/, "never writes outside the store's subdomain");
   } finally {
     globalThis.fetch = originalFetch;
+    await ctx.close();
+  }
+});
+
+test("chat and WhatsApp activity become support and WhatsApp App Events", async () => {
+  const ctx = await setup();
+  try {
+    const { messageActivity } = await ctx.load("/app/services/chat-analytics.server.ts");
+    const shop = "one.myshopify.com";
+    await ctx.sql`INSERT INTO "Shop" (id, "shopifyDomain") VALUES ('77', ${shop})`;
+    const t0 = Date.now() - 10 * 60_000;
+    const add = async (conversation, sender, createdAt, extra = {}) => (await ctx.sql`INSERT INTO "ChatMessage" ${ctx.sql({ shop, conversation, sender, body: "x", createdAt, ...extra })} RETURNING *`)[0];
+    const asRecord = (m) => ({ ...m, id: Number(m.id), createdAt: Number(m.createdAt) });
+    const events = () => ctx.queued.filter(j => j.type === "appEvents").flatMap(j => j.events);
+
+    const web = "00000000-0000-4000-8000-000000000001";
+    const first = asRecord(await add(web, "visitor", t0));
+    await messageActivity(ctx.env, ctx.db, shop, first);
+    await messageActivity(ctx.env, ctx.db, shop, asRecord(await add(web, "visitor", t0 + 1000)));
+    const reply = asRecord(await add(web, "agent", t0 + 3 * 60_000));
+    await messageActivity(ctx.env, ctx.db, shop, reply);
+    await messageActivity(ctx.env, ctx.db, shop, asRecord(await add(web, "agent", t0 + 4 * 60_000)));
+    assert.deepEqual(events().map(e => [e.handle, e.attributes]), [
+      ["support.ticket_created", { ticket_id: first.id, channel: "live_chat" }],
+      ["support.first_response_sent", { ticket_id: first.id, channel: "live_chat", response_time_bucket: "1_5m" }],
+    ], "one ticket and one first response per conversation");
+
+    ctx.queued.length = 0;
+    const wa = "00000000-0000-4000-8000-000000000002";
+    await messageActivity(ctx.env, ctx.db, shop, asRecord(await add(wa, "visitor", t0, { externalId: "wamid.in" })));
+    const out = asRecord(await add(wa, "agent", t0 + 30_000, { externalId: "wamid.out", status: "sent" }));
+    await messageActivity(ctx.env, ctx.db, shop, out);
+    await messageActivity(ctx.env, ctx.db, shop, { ...out, status: "read" });
+    await messageActivity(ctx.env, ctx.db, shop, { ...out, status: "failed", error: "Re-engagement message" });
+    assert.deepEqual(events().map(e => e.handle), [
+      "support.ticket_created", "marketing.whatsapp_sent", "support.first_response_sent", "marketing.whatsapp_read", "marketing.whatsapp_failed",
+    ]);
+    assert.equal(events().at(-1).attributes.failure_reason, "Re-engagement message");
+    assert.ok(events().every(e => e.shopId === "77" && e.key.length <= 64));
+
+    const domains = await ctx.load("/app/services/email/sending-domain.server.ts");
+    assert.match(await domains.addCustomDomain({ ...ctx.env, POSTSHIBA_SENDING_ZONE: "mail.usechatflow.com" }, ctx.db, shop, "other.mail.usechatflow.com"), /domain your store owns/);
+    assert.match(await domains.addCustomDomain(ctx.env, ctx.db, shop, "not a domain"), /Enter a domain/);
+  } finally {
     await ctx.close();
   }
 });
