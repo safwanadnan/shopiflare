@@ -26,13 +26,11 @@ export async function sendMessage(db: AppDb, shop: string, conversation: string,
   return message!;
 }
 
-export function listMessages(db: AppDb, shop: string, conversation: string, after = 0) {
-  return db
-    .select()
-    .from(chatMessages)
-    .where(and(eq(chatMessages.shop, shop), eq(chatMessages.conversation, conversation), gt(chatMessages.id, after)))
-    .orderBy(chatMessages.id)
-    .limit(200);
+// Messages after `after`, oldest first. With no cursor, the newest 200 (not the oldest), so long chats open at the end.
+export async function listMessages(db: AppDb, shop: string, conversation: string, after = 0) {
+  const where = and(eq(chatMessages.shop, shop), eq(chatMessages.conversation, conversation), gt(chatMessages.id, after));
+  if (after) return db.select().from(chatMessages).where(where).orderBy(chatMessages.id).limit(200);
+  return (await db.select().from(chatMessages).where(where).orderBy(desc(chatMessages.id)).limit(200)).reverse();
 }
 
 // Latest message of each conversation, newest first.
