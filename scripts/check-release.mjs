@@ -19,8 +19,8 @@ function readJsonc(path) {
 }
 
 const scopes = (value = "") => value.split(",").map(scope => scope.trim()).filter(Boolean).sort().join(",");
-const d1 = config => config?.d1_databases?.find(binding => binding.binding === "DB");
-const validId = id => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id ?? "");
+const hyperdrive = config => config?.hyperdrive?.find(binding => binding.binding === "HYPERDRIVE");
+const validId = id => /^[a-f0-9]{32}$/i.test(id ?? "");
 const configured = value => typeof value === "string" && value.trim() && !/[<>]/.test(value);
 
 try {
@@ -32,14 +32,12 @@ try {
   const other = root.env?.[environment === "development" ? "production" : "development"];
   const shopifyFile = environment === "development" ? "shopify.app.development.toml" : "shopify.app.toml";
   const app = parseToml(readFileSync(shopifyFile, "utf8"));
-  const database = d1(config);
+  const database = hyperdrive(config);
   const vars = config?.vars;
 
   assert(configured(config?.name) && config.name !== other?.name, "Use distinct Worker names for the two release environments.");
-  assert(validId(database?.database_id) && configured(database.database_name), "Set the target D1 database name and UUID.");
-  assert(database.database_id.toLowerCase() !== d1(other)?.database_id?.toLowerCase() &&
-    database.database_name !== d1(other)?.database_name, "Development and production must use separate D1 databases.");
-  assert(database.migrations_dir === "migrations", "The DB binding must point to the migrations directory.");
+  assert(validId(database?.id), "Set the target Hyperdrive config ID (npx wrangler hyperdrive create).");
+  assert(database.id.toLowerCase() !== hyperdrive(other)?.id?.toLowerCase(), "Development and production must use separate databases.");
   assert(configured(app.client_id) && vars?.SHOPIFY_API_KEY === app.client_id &&
     app.client_id !== other?.vars?.SHOPIFY_API_KEY, "Match the target Shopify client ID in Wrangler and TOML; use separate Shopify apps.");
   assert(configured(app.application_url) && vars.SHOPIFY_APP_URL === app.application_url &&
@@ -70,12 +68,12 @@ try {
       built.vars?.SHOPIFY_APP_URL === vars.SHOPIFY_APP_URL &&
       built.vars?.SHOPIFY_API_KEY === vars.SHOPIFY_API_KEY &&
       scopes(built.vars?.SCOPES) === scopes(vars.SCOPES) &&
-      d1(built)?.database_id === database.database_id &&
+      hyperdrive(built)?.id === database.id &&
       JSON.stringify(built.secrets?.required?.slice().sort()) === JSON.stringify(requiredSecrets.slice().sort()),
       "Built Worker differs from the selected account, app, database, or required secrets. Rebuild the selected environment.");
   }
 
-  if (flags.includes("--live")) checkLiveRelease(environment, configFile, config, database);
+  if (flags.includes("--live")) await checkLiveRelease(environment, configFile, config);
   console.log(`Release configuration passed: ${environment}${flags.length ? ` (${flags.map(flag => flag.slice(2)).join(", ")})` : ""}`);
 } catch (error) {
   console.error(`Release configuration check failed: ${error.message}`);

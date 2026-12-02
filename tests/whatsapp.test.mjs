@@ -1,29 +1,12 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { testDatabase } from "./pg.mjs";
 import { createServer } from "vite";
 
-// Minimal D1 binding over node:sqlite, same shape as tests/chat.test.mjs.
-function sqliteBinding(db) {
-  function prepare(query, args = []) {
-    return {
-      bind: (...values) => prepare(query, values),
-      first: async () => db.prepare(query).get(...args) ?? null,
-      all: async () => ({ success: true, results: db.prepare(query).all(...args) }),
-      raw: async () => {
-        const statement = db.prepare(query);
-        statement.setReturnArrays(true);
-        return statement.all(...args);
-      },
-      run: async () => ({ success: true, meta: db.prepare(query).run(...args) }),
-    };
-  }
-  return { prepare };
-}
 
 const env = { META_APP_SECRET: "app-secret", WHATSAPP_VERIFY_TOKEN: "verify", WHATSAPP_TOKEN_KEY: "token-key", META_APP_ID: "1", META_CONFIG_ID: "" };
 const shop = "one.myshopify.com";
@@ -46,16 +29,15 @@ const statusUpdate = (phoneNumberId, id, status, errors) => ({
 });
 
 async function setup() {
-  const sqlite = new DatabaseSync(":memory:");
-  for (const file of globSync("migrations/*.sql").sort()) sqlite.exec(readFileSync(file, "utf8"));
+  const pg = await testDatabase();
   const cacheDir = mkdtempSync(join(tmpdir(), "chatflow-wa-test-"));
   const server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, ws: false } });
   const { getDb } = await server.ssrLoadModule("/app/db.server.ts");
   const wa = await server.ssrLoadModule("/app/services/whatsapp.server.ts");
   const chat = await server.ssrLoadModule("/app/services/chat.server.ts");
   return {
-    sqlite, wa, chat, db: getDb({ DB: sqliteBinding(sqlite) }),
-    async close() { await server.close(); rmSync(cacheDir, { recursive: true, force: true }); sqlite.close(); },
+    sql: pg.sql, wa, chat, db: getDb(pg.env),
+    async close() { await server.close(); rmSync(cacheDir, { recursive: true, force: true }); await pg.drop(this.db); },
   };
 }
 
@@ -113,10 +95,10 @@ test("parsing keeps text, labels media, drops reactions and malformed data", asy
 test("inbound messages are routed by number, idempotent, and statuses only move forward", async () => {
   const ctx = await setup();
   try {
-    const { wa, db, sqlite, chat } = ctx;
-    const insert = sqlite.prepare("INSERT INTO WhatsAppAccount (phoneNumberId, shop, wabaId, tokenCiphertext, connectedAt) VALUES (?, ?, ?, ?, ?)");
-    insert.run(NUMBER_A, shop, WABA, await wa.encryptToken("token-key", "token-a"), 1);
-    insert.run(NUMBER_B, shop, WABA, await wa.encryptToken("token-key", "token-b"), 2);
+    const { wa, db, sql, chat } = ctx;
+    const insert = (...v) => sql`INSERT INTO "WhatsAppAccount" ("phoneNumberId", shop, "wabaId", "tokenCiphertext", "connectedAt") VALUES ${sql([v])}`;
+    await insert(NUMBER_A, shop, WABA, await wa.encryptToken("token-key", "token-a"), 1);
+    await insert(NUMBER_B, shop, WABA, await wa.encryptToken("token-key", "token-b"), 2);
 
     const first = await wa.handleWebhook(db, inbound(NUMBER_A, "wamid.1", "Is COD available?"));
     assert.equal(first.length, 1);
@@ -154,9 +136,9 @@ test("inbound messages are routed by number, idempotent, and statuses only move 
 test("replies respect the 24-hour window and disconnected numbers", async () => {
   const ctx = await setup();
   try {
-    const { wa, db, sqlite } = ctx;
-    sqlite.prepare("INSERT INTO WhatsAppAccount (phoneNumberId, shop, wabaId, tokenCiphertext, connectedAt) VALUES (?, ?, ?, ?, ?)")
-      .run(NUMBER_A, shop, WABA, await wa.encryptToken("token-key", "token-a"), 1);
+    const { wa, db, sql } = ctx;
+    const token = await wa.encryptToken("token-key", "token-a");
+    await sql`INSERT INTO "WhatsAppAccount" ("phoneNumberId", shop, "wabaId", "tokenCiphertext", "connectedAt") VALUES (${NUMBER_A}, ${shop}, ${WABA}, ${token}, 1)`;
     const old = Math.floor((Date.now() - 25 * 3600_000) / 1000);
     const [{ message }] = await wa.handleWebhook(db, inbound(NUMBER_A, "wamid.old", "hello", old));
     const graph = mockGraph(() => [200, { messages: [{ id: "x" }] }]);
@@ -179,7 +161,7 @@ test("replies respect the 24-hour window and disconnected numbers", async () => 
 test("connecting checks the number belongs to the account and to no other store", async () => {
   const ctx = await setup();
   try {
-    const { wa, db, sqlite } = ctx;
+    const { wa, db, sql } = ctx;
     const numbers = { data: [{ id: NUMBER_A, display_phone_number: "+92 300 0000000", verified_name: "Demo Store" }] };
     const graph = mockGraph((call) => (call.path.startsWith(`${WABA}/phone_numbers`) ? [200, numbers] : [200, { success: true }]));
     try {
@@ -190,7 +172,7 @@ test("connecting checks the number belongs to the account and to no other store"
       const connected = await wa.connectAccount(env, db, shop, { wabaId: WABA, phoneNumberId: NUMBER_A, token: "EAAG".padEnd(40, "z") });
       assert.equal(connected.displayPhoneNumber, "+92 300 0000000");
       assert.ok(graph.calls.some((c) => c.method === "POST" && c.path === `${WABA}/subscribed_apps`), "subscribes the account's webhooks");
-      const stored = sqlite.prepare("SELECT tokenCiphertext FROM WhatsAppAccount WHERE phoneNumberId = ?").get(NUMBER_A).tokenCiphertext;
+      const [{ tokenCiphertext: stored }] = await sql`SELECT "tokenCiphertext" FROM "WhatsAppAccount" WHERE "phoneNumberId" = ${NUMBER_A}`;
       assert.ok(!stored.includes("EAAG"), "token is stored encrypted");
 
       await assert.rejects(wa.connectAccount(env, db, "two.myshopify.com", { wabaId: WABA, phoneNumberId: NUMBER_A, token: "y".repeat(40) }), /another store/);

@@ -29,7 +29,7 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
     id: [shop, topic, deliveryId].join(":"),
     shopDomain: shop,
     topic,
-    payload: JSON.stringify(payload),
+    payload,
   }).onConflictDoNothing({ target: shopifyGdprRequests.id });
 
   return new Response(null, { status: 204 });

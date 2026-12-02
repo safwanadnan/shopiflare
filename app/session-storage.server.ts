@@ -1,9 +1,9 @@
 import { Session } from "@shopify/shopify-api";
 import type { SessionStorage } from "@shopify/shopify-app-session-storage";
-import { and, eq, inArray, desc, isNotNull, notExists } from "drizzle-orm";
-import type { AppDb } from "./db.server";
-import { sessions, shopifyAuthStates, type SessionRecord, type InsertSessionRecord } from "./db/schema";
-import { acquireShopifyAuthLease, leaseBindings, leaseGeneration, ownedLease, shopifyAuthContext } from "./services/shopify-auth-state.server";
+import { and, eq, inArray, desc, isNotNull, isNull, notExists, sql } from "drizzle-orm";
+import { getDb } from "./db.server";
+import { sessions, shopifyAuthStates, shops, type SessionRecord, type InsertSessionRecord } from "./db/schema";
+import { acquireShopifyAuthLease, ownedLease, shopifyAuthContext } from "./services/shopify-auth-state.server";
 
 function hasExpiry(expires: Date | null | undefined) {
   return expires != null && Number.isFinite(expires.getTime());
@@ -11,7 +11,11 @@ function hasExpiry(expires: Date | null | undefined) {
 
 export class DrizzleSessionStorage implements SessionStorage {
   private readonly loadedTokens = new WeakMap<Session, string>();
-  constructor(private db: AppDb, private env: Env) {}
+  constructor(private env: Env) {}
+
+  private get db() {
+    return getDb(this.env);
+  }
 
   public async storeSession(session: Session): Promise<boolean> {
     if (session.accessToken && !session.isOnline && !hasExpiry(session.expires)) {
@@ -39,36 +43,27 @@ export class DrizzleSessionStorage implements SessionStorage {
     // The embedded SDK exchanges a verified merchant token in admin auth.
     // Background auth can refresh an installed shop but cannot reinstall it.
     const merchantGrant = context.mode === "admin";
-    const where = merchantGrant ? ownedLease : `${ownedLease} AND uninstalledAt IS NULL`;
-    const next = leaseBindings(lease, lease.generation + 1);
-    const data = Object.entries(this.sessionToRow(session));
-    // Column names are fixed by sessionToRow, never by incoming request data.
-    const columns = data.map(([key]) => `"${key}"`);
-    const values = data.map(([, value]) =>
-      value instanceof Date ? value.toISOString() : typeof value === "boolean" ? Number(value) : value,
-    );
-    // Fence the first write and use its new generation for the rest of the batch.
-    const statements = [
-      this.env.DB.prepare(`
-        UPDATE ShopifyAuthState SET generation = generation + 1
-          ${merchantGrant ? ", authorizedAt = MAX(authorizedAt, ?), uninstalledAt = NULL" : ""}
-        WHERE ${where}
-      `).bind(...(merchantGrant ? [lease.startedAt] : []), ...leaseBindings(lease)),
-      this.env.DB.prepare(`
-        INSERT INTO Session (${columns.join(", ")})
-        SELECT ${columns.map(() => "?").join(", ")} FROM ShopifyAuthState WHERE ${leaseGeneration}
-        ON CONFLICT (id) DO UPDATE SET ${columns.filter(column => column !== '"id"').map(column => `${column} = excluded.${column}`).join(", ")}
-      `).bind(...values, ...next),
-    ];
-    if (merchantGrant && lease.uninstalledAt) {
-      statements.push(this.env.DB.prepare(`
-        UPDATE Shop SET uninstalledAt = NULL, installedAt = ?, updatedAt = ?
-        WHERE shopifyDomain = ? AND EXISTS (SELECT 1 FROM ShopifyAuthState WHERE ${leaseGeneration})
-      `).bind(new Date(lease.startedAt).toISOString(), new Date().toISOString(), lease.shop, ...next));
-    }
-
-    const results = await this.env.DB.batch(statements);
-    if (results[0].meta.changes !== 1) throw new Error("Shopify authorization changed before credentials were saved.");
+    const fence = merchantGrant ? ownedLease(lease) : and(ownedLease(lease), isNull(shopifyAuthStates.uninstalledAt));
+    const row = this.sessionToRow(session);
+    const { id: _id, ...update } = row;
+    // The fencing UPDATE locks the auth row until commit; the rest of the transaction runs under the new generation.
+    await this.db.transaction(async tx => {
+      const fenced = await tx.update(shopifyAuthStates)
+        .set({
+          generation: sql`${shopifyAuthStates.generation} + 1`,
+          ...(merchantGrant
+            ? { authorizedAt: sql`GREATEST(${shopifyAuthStates.authorizedAt}, ${lease.startedAt})`, uninstalledAt: null }
+            : {}),
+        })
+        .where(fence)
+        .returning({ shop: shopifyAuthStates.shop });
+      if (fenced.length !== 1) throw new Error("Shopify authorization changed before credentials were saved.");
+      await tx.insert(sessions).values(row).onConflictDoUpdate({ target: sessions.id, set: update });
+      if (merchantGrant && lease.uninstalledAt) {
+        await tx.update(shops).set({ uninstalledAt: null, installedAt: new Date(lease.startedAt), updatedAt: new Date() })
+          .where(eq(shops.shopifyDomain, lease.shop));
+      }
+    });
     lease.generation++;
     if (merchantGrant) lease.uninstalledAt = null;
     context.grantReceived = false;
@@ -100,8 +95,8 @@ export class DrizzleSessionStorage implements SessionStorage {
     const uninstalled = this.db.select({ shop: shopifyAuthStates.shop })
       .from(shopifyAuthStates)
       .where(and(eq(shopifyAuthStates.shop, sessions.shop), isNotNull(shopifyAuthStates.uninstalledAt)));
-    const row = await this.db.select().from(sessions)
-      .where(and(eq(sessions.id, id), notExists(uninstalled))).get();
+    const [row] = await this.db.select().from(sessions)
+      .where(and(eq(sessions.id, id), notExists(uninstalled))).limit(1);
     if (!row?.accessToken || (!row.isOnline && !hasExpiry(row.expires))) return undefined;
     return this.rowToSession(row);
   }

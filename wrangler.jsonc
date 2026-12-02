@@ -22,12 +22,12 @@
     }
   },
   "upload_source_maps": true,
-  "d1_databases": [
+  "hyperdrive": [
     {
-      "binding": "DB",
-      "database_name": "chatflow-db-dev",
-      "database_id": "c8074c25-5c2c-4e1a-8d07-a7461b673b2f",
-      "migrations_dir": "migrations"
+      "binding": "HYPERDRIVE",
+      "id": "3d6cd5143f71471888bb4dd7f14bccd4",
+      // wrangler dev talks to this directly instead of the remote database.
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/chatflow"
     }
   ],
   "durable_objects": {
@@ -68,13 +68,8 @@
         { "name": "SHOP_SEND_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
         { "name": "SOCKET_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } }
       ],
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "chatflow-db-dev",
-          "database_id": "c8074c25-5c2c-4e1a-8d07-a7461b673b2f",
-          "migrations_dir": "migrations"
-        }
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "3d6cd5143f71471888bb4dd7f14bccd4" }
       ],
       "vars": {
         "SHOPIFY_APP_URL": "https://dev.usechatflow.com",
@@ -112,13 +107,8 @@
         { "name": "SHOP_SEND_LIMIT", "namespace_id": "2003", "simple": { "limit": 600, "period": 60 } },
         { "name": "SOCKET_LIMIT", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } }
       ],
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "chatflow-db-prod",
-          "database_id": "c7156ff5-bb4f-42c3-be2f-737a2d1d09b9",
-          "migrations_dir": "migrations"
-        }
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "<production-hyperdrive-id>" }
       ],
       "vars": {
         "SHOPIFY_APP_URL": "https://shopify.usechatflow.com",

@@ -156,13 +156,13 @@ export async function enrichShopFromGraphql(
       marketingSmsConsentEnabledAtCheckout: Boolean(rawShop.marketingSmsConsentEnabledAtCheckout),
       transactionalSmsDisabled: Boolean(rawShop.transactionalSmsDisabled),
       enabledPresentmentCurrencies: Array.isArray(rawShop.enabledPresentmentCurrencies)
-        ? JSON.stringify(rawShop.enabledPresentmentCurrencies)
+        ? rawShop.enabledPresentmentCurrencies
         : null,
-      currencyFormats: rawShop.currencyFormats ? JSON.stringify(rawShop.currencyFormats) : null,
+      currencyFormats: rawShop.currencyFormats ? rawShop.currencyFormats : null,
 
       ...(authCredentials ? { scope: authCredentials.scope ?? null } : {}),
 
-      rawShopData: JSON.stringify(rawShop),
+      rawShopData: rawShop,
 
       shopifyCreatedAt: rawShop.createdAt ? new Date(rawShop.createdAt) : null,
       shopifyUpdatedAt: rawShop.updatedAt ? new Date(rawShop.updatedAt) : null,
@@ -178,7 +178,7 @@ export async function enrichShopFromGraphql(
         ...shopData,
         // A profile may be created after a signed uninstall, even when there
         // was no profile for the uninstall handler to mark.
-        uninstalledAt: sql`(SELECT uninstalledAt FROM ShopifyAuthState WHERE shop = ${shopDomain})`,
+        uninstalledAt: sql`(SELECT "uninstalledAt"::timestamptz FROM "ShopifyAuthState" WHERE shop = ${shopDomain})`,
       })
       .onConflictDoUpdate({
         target: shops.shopifyDomain,
@@ -257,10 +257,10 @@ export async function enrichShopFromWebhookPayload(
       marketingSmsConsentEnabledAtCheckout: Boolean(payload.marketing_sms_consent_enabled_at_checkout),
       transactionalSmsDisabled: Boolean(payload.transactional_sms_disabled),
       enabledPresentmentCurrencies: Array.isArray(payload.enabled_presentment_currencies)
-        ? JSON.stringify(payload.enabled_presentment_currencies)
+        ? payload.enabled_presentment_currencies
         : null,
 
-      rawShopData: JSON.stringify(payload),
+      rawShopData: payload,
 
       shopifyCreatedAt: payload.created_at ? new Date(payload.created_at) : null,
       shopifyUpdatedAt: payload.updated_at ? new Date(payload.updated_at) : null,
@@ -274,7 +274,7 @@ export async function enrichShopFromWebhookPayload(
       .insert(shops)
       .values({
         ...shopData,
-        uninstalledAt: sql`(SELECT uninstalledAt FROM ShopifyAuthState WHERE shop = ${shopDomain})`,
+        uninstalledAt: sql`(SELECT "uninstalledAt"::timestamptz FROM "ShopifyAuthState" WHERE shop = ${shopDomain})`,
       })
       .onConflictDoUpdate({
         target: shops.shopifyDomain,

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { globSync } from "node:fs";
-import { relative } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import postgres from "postgres";
 
 const wrangler = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 
@@ -24,40 +24,40 @@ function wranglerJson(args, description) {
   }
 }
 
-export function checkLiveRelease(environment, configFile, config, database, run = wranglerJson) {
+// Newest migration timestamp applied by drizzle-kit migrate, or null when the database has never been migrated.
+async function readLedger(environment) {
+  try {
+    process.loadEnvFile();
+  } catch {
+    // No .env file; the variable may still be set in the shell.
+  }
+  const name = `DATABASE_URL_${environment.toUpperCase()}`;
+  const url = process.env[name];
+  if (!url) throw new Error(`Set ${name} (a direct Postgres URL for the ${environment} database) in .env.`);
+  const sql = postgres(url, { max: 1, onnotice() {} });
+  try {
+    const [{ ledger }] = await sql`SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS ledger`;
+    if (!ledger) return null;
+    const [{ last }] = await sql`SELECT max(created_at)::text AS last FROM drizzle.__drizzle_migrations`;
+    return last == null ? null : Number(last);
+  } catch (error) {
+    throw new Error(`Could not read the ${environment} migration ledger: ${error.message}`);
+  } finally {
+    await sql.end();
+  }
+}
+
+export async function checkLiveRelease(environment, configFile, config, run = wranglerJson, readApplied = readLedger) {
   const target = ["--config", configFile, "--env", environment];
-  const table = database.migrations_table ?? "d1_migrations";
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
-    throw new Error("Use a simple SQL identifier for the D1 migrations table.");
-  }
+  const { entries } = JSON.parse(readFileSync("migrations/meta/_journal.json", "utf8"));
+  if (!entries?.length) throw new Error("No migrations found in migrations/meta/_journal.json.");
 
-  const files = globSync(database.migrations_pattern ?? `${database.migrations_dir}/*.sql`, { withFileTypes: true })
-    .filter(entry => entry.isFile())
-    .map(entry => relative(database.migrations_dir, `${entry.parentPath}/${entry.name}`).replaceAll("\\", "/"))
-    .sort();
-  if (!files.length || files.some(file => file.startsWith("../"))) {
-    throw new Error("No valid SQL migrations found in the configured migrations directory.");
-  }
-
-  function select(sql) {
-    const response = run(
-      ["d1", "execute", database.binding, "--remote", ...target, "--json", "--command", sql],
-      `read the ${environment} D1 migration ledger`,
-    );
-    if (!Array.isArray(response) || response.length !== 1 ||
-      response[0].success !== true || !Array.isArray(response[0].results)) {
-      throw new Error("Wrangler did not return a successful D1 query result.");
-    }
-    return response[0].results;
-  }
-
-  // Wrangler's migrations list can create the ledger. Use SELECT only.
-  const exists = select(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = '${table}'`);
-  const applied = new Set(exists.length ? select(`SELECT name FROM "${table}"`).map(row => row.name) : []);
-  const pending = files.filter(name => !applied.has(name));
+  // drizzle-kit migrate applies every journal entry newer than the last applied one.
+  const last = await readApplied(environment);
+  const pending = entries.filter(entry => last == null || entry.when > last).map(entry => `${entry.tag}.sql`);
   if (pending.length) {
     const script = environment === "production" ? "db:migrate:prod" : "db:migrate:dev";
-    throw new Error(`Pending D1 migrations for ${environment}: ${pending.join(", ")}. Review and apply with npm run ${script}.`);
+    throw new Error(`Pending migrations for ${environment}: ${pending.join(", ")}. Review and apply with npm run ${script}.`);
   }
 
   // Named env config resolves the exact script. Passing --name together with

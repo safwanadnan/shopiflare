@@ -1,36 +1,25 @@
 import assert from "node:assert/strict";
-import { globSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkLiveRelease } from "../scripts/check-live-release.mjs";
 
-const applied = globSync("migrations/*.sql").map(file => ({ name: basename(file) }));
+const { entries } = JSON.parse(readFileSync("migrations/meta/_journal.json", "utf8"));
 const config = { name: "fixture-worker", secrets: { required: ["SHOPIFY_API_SECRET"] } };
-const database = { binding: "DB", migrations_dir: "migrations" };
 
-function runCheck({ ledgerExists = true, entries = applied, secrets = [{ name: "SHOPIFY_API_SECRET" }] } = {}) {
-  checkLiveRelease("production", "wrangler.jsonc", config, database, (args) => {
-    assert.deepEqual(args.slice(args.indexOf("--config"), args.indexOf("--config") + 4),
-      ["--config", "wrangler.jsonc", "--env", "production"]);
-    if (args[0] === "secret") {
-      assert.deepEqual(args, ["secret", "list", "--config", "wrangler.jsonc", "--env", "production", "--format", "json"]);
-      return secrets;
-    }
-    assert.deepEqual(args.slice(0, 4), ["d1", "execute", "DB", "--remote"]);
-    const query = args.at(-1);
-    if (query === "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'") {
-      return [{ success: true, results: ledgerExists ? [{ name: "d1_migrations" }] : [] }];
-    }
-    assert.equal(query, 'SELECT name FROM "d1_migrations"');
-    assert.equal(ledgerExists, true, "the check must not initialize a missing ledger");
-    return [{ success: true, results: entries }];
+function runCheck({ last = entries.at(-1).when, secrets = [{ name: "SHOPIFY_API_SECRET" }] } = {}) {
+  return checkLiveRelease("production", "wrangler.jsonc", config, (args) => {
+    assert.deepEqual(args, ["secret", "list", "--config", "wrangler.jsonc", "--env", "production", "--format", "json"]);
+    return secrets;
+  }, async (environment) => {
+    assert.equal(environment, "production");
+    return last;
   });
 }
 
-test("live preflight reads only the selected target's migration ledger and secret names", () => {
-  assert.doesNotThrow(() => runCheck());
-  assert.throws(() => runCheck({ ledgerExists: false }), /Pending D1 migrations.*0001_init\.sql/);
-  assert.throws(() => runCheck({ entries: applied.slice(0, -1) }), /Pending D1 migrations/);
-  assert.throws(() => runCheck({ secrets: [] }), /Missing required Worker secrets.*SHOPIFY_API_SECRET/);
-  assert.throws(() => runCheck({ secrets: { unexpected: true } }), /did not return.*secret names/);
+test("live preflight reads only the selected target's migration ledger and secret names", async () => {
+  await assert.doesNotReject(runCheck());
+  await assert.rejects(runCheck({ last: null }), new RegExp(`Pending migrations.*${entries[0].tag}\\.sql`));
+  await assert.rejects(runCheck({ last: entries.at(-1).when - 1 }), /Pending migrations/);
+  await assert.rejects(runCheck({ secrets: [] }), /Missing required Worker secrets.*SHOPIFY_API_SECRET/);
+  await assert.rejects(runCheck({ secrets: { unexpected: true } }), /did not return.*secret names/);
 });

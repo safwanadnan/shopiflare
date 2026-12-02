@@ -26,7 +26,6 @@ export function getShopify(env: Env) {
     throw new Error("Configure SHOPIFY_API_KEY, SHOPIFY_API_SECRET and SHOPIFY_APP_URL for this Worker.");
   }
 
-  const db = getDb(env);
   const app = shopifyApp({
     apiKey: env.SHOPIFY_API_KEY,
     apiSecretKey: env.SHOPIFY_API_SECRET,
@@ -34,7 +33,7 @@ export function getShopify(env: Env) {
     scopes: env.SCOPES.split(",").map(scope => scope.trim()).filter(Boolean),
     appUrl: env.SHOPIFY_APP_URL,
     authPathPrefix: "/auth",
-    sessionStorage: new DrizzleSessionStorage(db, env),
+    sessionStorage: new DrizzleSessionStorage(env),
     distribution: AppDistribution.AppStore,
     future: {
       expiringOfflineAccessTokens: true,
@@ -49,6 +48,7 @@ export function getShopify(env: Env) {
         // Start network/profile work after releasing the authorization lease.
         auth.afterAuth = async () => {
           const sync = (async () => {
+            const db = getDb(env);
             await enrichShopFromGraphql(admin, session.shop, db, { scope: session.scope });
             await syncAppSubscriptionsFromGraphql(admin, session.shop, db);
           })().catch(error => {

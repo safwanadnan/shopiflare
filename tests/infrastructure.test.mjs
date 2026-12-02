@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { testDatabase } from "./pg.mjs";
 import { verifyShopifyWebhook } from "../app/services/shopify-webhook-auth.server.ts";
 
 const secret = "fixture-secret";
@@ -39,22 +38,18 @@ test("an oversized stream is rejected without trusting Content-Length", async ()
   await assert.rejects(verify(request("x".repeat(1024 * 1024 + 1))), { status: 413 });
 });
 
-test("the D1 migration blocks new non-expiring offline credentials and allows rotation", () => {
-  const db = new DatabaseSync(":memory:");
+test("the migration blocks new non-expiring offline credentials and allows rotation", async () => {
+  const pg = await testDatabase();
   try {
-    db.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
-    const insert = db.prepare(`INSERT INTO Session (id, shop, state, isOnline, accessToken, expires)
-      VALUES (?, 'fixture.myshopify.com', '', ?, ?, ?)`);
-    insert.run("legacy", 0, "legacy", null);
-    db.exec(readFileSync(new URL("../migrations/0002_offline_expiry_guard.sql", import.meta.url), "utf8"));
-    assert.throws(() => insert.run("offline", 0, "legacy", null), /require an expiry/);
-    assert.throws(() => insert.run("offline", 0, "legacy", "invalid-date"), /require an expiry/);
-    insert.run("offline", 0, "new", "2099-01-01T00:00:00.000Z");
-    assert.throws(() => db.exec("UPDATE Session SET expires = NULL WHERE id = 'offline'"), /require an expiry/);
-    db.exec("UPDATE Session SET accessToken = '', expires = NULL WHERE id = 'offline'");
-    insert.run("online", 1, "online", null);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM Session").get().n, 3);
+    const insert = (id, isOnline, token, expires) => pg.sql`INSERT INTO "Session" (id, shop, state, "isOnline", "accessToken", expires)
+      VALUES (${id}, 'fixture.myshopify.com', '', ${isOnline}, ${token}, ${expires})`;
+    await assert.rejects(insert("offline", false, "legacy", null), /Session_offline_expiry/);
+    await insert("offline", false, "new", new Date("2099-01-01T00:00:00.000Z"));
+    await assert.rejects(pg.sql`UPDATE "Session" SET expires = NULL WHERE id = 'offline'`, /Session_offline_expiry/);
+    await pg.sql`UPDATE "Session" SET "accessToken" = '', expires = NULL WHERE id = 'offline'`;
+    await insert("online", true, "online", null);
+    assert.equal((await pg.sql`SELECT count(*)::int AS n FROM "Session"`)[0].n, 2);
   } finally {
-    db.close();
+    await pg.drop();
   }
 });

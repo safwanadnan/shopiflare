@@ -1,79 +1,64 @@
 import { sql, relations } from "drizzle-orm";
 import {
-  sqliteTable,
+  pgTable,
   text,
   integer,
-  real,
+  bigint,
+  boolean,
+  doublePrecision,
+  jsonb,
+  timestamp,
   index,
   uniqueIndex,
-  customType,
   primaryKey,
-} from "drizzle-orm/sqlite-core";
+  check,
+} from "drizzle-orm/pg-core";
 
-/**
- * Custom DateTime handler for SQLite that cleanly accepts/returns Date objects,
- * while safely parsing ISO strings, timestamps, or SQLite CURRENT_TIMESTAMP strings.
- */
-export const sqliteDateTime = customType<{
-  data: Date;
-  driverData: string | number | null;
-}>({
-  dataType() {
-    return "datetime";
-  },
-  toDriver(value: Date | string | number | null | undefined): string | null {
-    if (value === null || value === undefined || value === "") return null;
-    if (value instanceof Date) {
-      return isNaN(value.getTime()) ? null : value.toISOString();
-    }
-    const d = new Date(value);
-    return isNaN(d.getTime()) ? null : d.toISOString();
-  },
-  fromDriver(value: string | number | null): Date {
-    if (value === null || value === undefined || value === "") return new Date(NaN);
-    return new Date(value);
-  },
-});
+const dateTime = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+// Epoch milliseconds overflow a 32-bit integer.
+const epochMs = (name: string) => bigint(name, { mode: "number" });
 
 // 1. Session Table (Shopify App Authentication Sessions)
-export const sessions = sqliteTable(
+export const sessions = pgTable(
   "Session",
   {
     id: text("id").primaryKey(),
     shop: text("shop").notNull(),
     state: text("state").notNull(),
-    isOnline: integer("isOnline", { mode: "boolean" }).notNull().default(false),
+    isOnline: boolean("isOnline").notNull().default(false),
     scope: text("scope"),
-    expires: sqliteDateTime("expires"),
+    expires: dateTime("expires"),
     accessToken: text("accessToken").notNull(),
-    userId: integer("userId"),
+    userId: bigint("userId", { mode: "number" }),
     firstName: text("firstName"),
     lastName: text("lastName"),
     email: text("email"),
-    accountOwner: integer("accountOwner", { mode: "boolean" }).notNull().default(false),
+    accountOwner: boolean("accountOwner").notNull().default(false),
     locale: text("locale"),
-    collaborator: integer("collaborator", { mode: "boolean" }).default(false),
-    emailVerified: integer("emailVerified", { mode: "boolean" }).default(false),
+    collaborator: boolean("collaborator").default(false),
+    emailVerified: boolean("emailVerified").default(false),
     refreshToken: text("refreshToken"),
-    refreshTokenExpires: sqliteDateTime("refreshTokenExpires"),
+    refreshTokenExpires: dateTime("refreshTokenExpires"),
   },
   (table) => [
     index("Session_shop_idx").on(table.shop),
+    // Offline credentials must expire; online sessions and empty SDK invalidation rows are allowed.
+    check("Session_offline_expiry", sql`"isOnline" OR "accessToken" = '' OR "expires" IS NOT NULL`),
   ],
 );
 
 // Per-shop authorization state and short-lived lease. Tokens stay in Session.
-export const shopifyAuthStates = sqliteTable("ShopifyAuthState", {
+export const shopifyAuthStates = pgTable("ShopifyAuthState", {
   shop: text("shop").primaryKey().notNull(),
   generation: integer("generation").notNull().default(0),
-  authorizedAt: integer("authorizedAt").notNull().default(0),
+  authorizedAt: epochMs("authorizedAt").notNull().default(0),
   uninstalledAt: text("uninstalledAt"),
   leaseToken: text("leaseToken"),
-  leaseExpiresAt: integer("leaseExpiresAt").notNull().default(0),
+  leaseExpiresAt: epochMs("leaseExpiresAt").notNull().default(0),
 });
 
 // 2. Shop Table (Core Merchant Store State & Metadata)
-export const shops = sqliteTable(
+export const shops = pgTable(
   "Shop",
   {
     id: text("id").primaryKey(),
@@ -86,8 +71,8 @@ export const shops = sqliteTable(
     currency: text("currency"),
     planName: text("planName"),
     planDisplayName: text("planDisplayName"),
-    isPlus: integer("isPlus", { mode: "boolean" }).default(false),
-    isPartnerDevelopment: integer("isPartnerDevelopment", { mode: "boolean" }).default(false),
+    isPlus: boolean("isPlus").default(false),
+    isPartnerDevelopment: boolean("isPartnerDevelopment").default(false),
     ianaTimezone: text("ianaTimezone"),
     timezone: text("timezone"),
     timezoneOffset: text("timezoneOffset"),
@@ -106,35 +91,35 @@ export const shops = sqliteTable(
     countryName: text("countryName"),
     zip: text("zip"),
     phone: text("phone"),
-    latitude: real("latitude"),
-    longitude: real("longitude"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
 
     // Settings & Capabilities
     customerAccounts: text("customerAccounts"),
-    checkoutApiSupported: integer("checkoutApiSupported", { mode: "boolean" }).default(false),
-    taxesIncluded: integer("taxesIncluded", { mode: "boolean" }).default(false),
-    taxShipping: integer("taxShipping", { mode: "boolean" }).default(false),
-    setupRequired: integer("setupRequired", { mode: "boolean" }).default(false),
-    marketingSmsConsentEnabledAtCheckout: integer("marketingSmsConsentEnabledAtCheckout", { mode: "boolean" }).default(false),
-    transactionalSmsDisabled: integer("transactionalSmsDisabled", { mode: "boolean" }).default(false),
-    enabledPresentmentCurrencies: text("enabledPresentmentCurrencies", { mode: "json" }),
-    currencyFormats: text("currencyFormats", { mode: "json" }),
+    checkoutApiSupported: boolean("checkoutApiSupported").default(false),
+    taxesIncluded: boolean("taxesIncluded").default(false),
+    taxShipping: boolean("taxShipping").default(false),
+    setupRequired: boolean("setupRequired").default(false),
+    marketingSmsConsentEnabledAtCheckout: boolean("marketingSmsConsentEnabledAtCheckout").default(false),
+    transactionalSmsDisabled: boolean("transactionalSmsDisabled").default(false),
+    enabledPresentmentCurrencies: jsonb("enabledPresentmentCurrencies"),
+    currencyFormats: jsonb("currencyFormats"),
 
     // App credentials & lifecycle
     accessToken: text("accessToken"),
     scope: text("scope"),
-    installedAt: sqliteDateTime("installedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    uninstalledAt: sqliteDateTime("uninstalledAt"),
-    featureFlags: text("featureFlags", { mode: "json" }),
+    installedAt: dateTime("installedAt").notNull().default(sql`now()`),
+    uninstalledAt: dateTime("uninstalledAt"),
+    featureFlags: jsonb("featureFlags"),
 
     // Complete raw payload snapshot for forward-compatibility
-    rawShopData: text("rawShopData", { mode: "json" }),
+    rawShopData: jsonb("rawShopData"),
 
-    shopifyCreatedAt: sqliteDateTime("shopifyCreatedAt"),
-    shopifyUpdatedAt: sqliteDateTime("shopifyUpdatedAt"),
+    shopifyCreatedAt: dateTime("shopifyCreatedAt"),
+    shopifyUpdatedAt: dateTime("shopifyUpdatedAt"),
 
-    createdAt: sqliteDateTime("createdAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: sqliteDateTime("updatedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    createdAt: dateTime("createdAt").notNull().default(sql`now()`),
+    updatedAt: dateTime("updatedAt").notNull().default(sql`now()`),
   },
   (table) => [
     uniqueIndex("Shop_shopifyDomain_key").on(table.shopifyDomain),
@@ -143,7 +128,7 @@ export const shops = sqliteTable(
 );
 
 // 3. AppSubscription Table (Shopify Billing & Subscriptions)
-export const appSubscriptions = sqliteTable(
+export const appSubscriptions = pgTable(
   "AppSubscription",
   {
     id: text("id").primaryKey(),
@@ -151,21 +136,21 @@ export const appSubscriptions = sqliteTable(
     name: text("name"),
     status: text("status"),
     adminGraphqlApiId: text("adminGraphqlApiId"),
-    test: integer("test", { mode: "boolean" }).default(false),
+    test: boolean("test").default(false),
     trialDays: integer("trialDays"),
-    currentPeriodEnd: sqliteDateTime("currentPeriodEnd"),
-    price: real("price"),
+    currentPeriodEnd: dateTime("currentPeriodEnd"),
+    price: doublePrecision("price"),
     currency: text("currency"),
     interval: text("interval"),
-    cappedAmount: real("cappedAmount"),
+    cappedAmount: doublePrecision("cappedAmount"),
     terms: text("terms"),
-    lineItems: text("lineItems", { mode: "json" }),
-    rawPayload: text("rawPayload", { mode: "json" }),
+    lineItems: jsonb("lineItems"),
+    rawPayload: jsonb("rawPayload"),
     shopId: text("shopId").notNull().references(() => shops.id, { onDelete: "cascade" }),
-    shopifyCreatedAt: sqliteDateTime("shopifyCreatedAt"),
-    shopifyUpdatedAt: sqliteDateTime("shopifyUpdatedAt"),
-    createdAt: sqliteDateTime("createdAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: sqliteDateTime("updatedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    shopifyCreatedAt: dateTime("shopifyCreatedAt"),
+    shopifyUpdatedAt: dateTime("shopifyUpdatedAt"),
+    createdAt: dateTime("createdAt").notNull().default(sql`now()`),
+    updatedAt: dateTime("updatedAt").notNull().default(sql`now()`),
   },
   (table) => [
     uniqueIndex("AppSubscription_shopifySubscriptionId_key").on(table.shopifySubscriptionId),
@@ -176,16 +161,16 @@ export const appSubscriptions = sqliteTable(
 );
 
 // 4. ShopifyGdprRequest Table (GDPR Compliance Audit Log)
-export const shopifyGdprRequests = sqliteTable(
+export const shopifyGdprRequests = pgTable(
   "ShopifyGdprRequest",
   {
     id: text("id").primaryKey(),
     shopId: text("shopId").references(() => shops.id, { onDelete: "cascade" }),
     shopDomain: text("shopDomain"),
     topic: text("topic").notNull(),
-    payload: text("payload", { mode: "json" }),
-    createdAt: sqliteDateTime("createdAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
-    updatedAt: sqliteDateTime("updatedAt").notNull().default(sql`(CURRENT_TIMESTAMP)`),
+    payload: jsonb("payload"),
+    createdAt: dateTime("createdAt").notNull().default(sql`now()`),
+    updatedAt: dateTime("updatedAt").notNull().default(sql`now()`),
   },
   (table) => [
     index("ShopifyGdprRequest_shopId_idx").on(table.shopId),
@@ -195,15 +180,15 @@ export const shopifyGdprRequests = sqliteTable(
 );
 
 // 5. ChatMessage Table (storefront live chat, one row per message)
-export const chatMessages = sqliteTable(
+export const chatMessages = pgTable(
   "ChatMessage",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
     shop: text("shop").notNull(),
     conversation: text("conversation").notNull(),
     sender: text("sender", { enum: ["visitor", "agent"] }).notNull(),
     body: text("body").notNull(),
-    createdAt: integer("createdAt").notNull(),
+    createdAt: epochMs("createdAt").notNull(),
     // Channel message ID (WhatsApp wamid). Unique per shop so webhook retries can't duplicate a message.
     externalId: text("externalId"),
     // Outbound delivery on external channels: sent, delivered, read or failed.
@@ -217,7 +202,7 @@ export const chatMessages = sqliteTable(
 );
 
 // 5b. Conversations on external channels. Web chats have no row: their ID lives only in the shopper's browser.
-export const chatContacts = sqliteTable(
+export const chatContacts = pgTable(
   "ChatContact",
   {
     shop: text("shop").notNull(),
@@ -227,7 +212,7 @@ export const chatContacts = sqliteTable(
     accountId: text("accountId").notNull(),
     externalId: text("externalId").notNull(), // the customer's WhatsApp ID (their number)
     name: text("name"),
-    lastInboundAt: integer("lastInboundAt"),
+    lastInboundAt: epochMs("lastInboundAt"),
   },
   (table) => [
     primaryKey({ columns: [table.shop, table.conversation] }),
@@ -236,7 +221,7 @@ export const chatContacts = sqliteTable(
 );
 
 // 5c. WhatsApp Business numbers connected by a shop (several per shop). Access tokens are AES-GCM encrypted.
-export const whatsappAccounts = sqliteTable(
+export const whatsappAccounts = pgTable(
   "WhatsAppAccount",
   {
     phoneNumberId: text("phoneNumberId").primaryKey(), // a number belongs to one shop at a time
@@ -245,28 +230,28 @@ export const whatsappAccounts = sqliteTable(
     displayPhoneNumber: text("displayPhoneNumber"),
     verifiedName: text("verifiedName"),
     tokenCiphertext: text("tokenCiphertext").notNull(),
-    connectedAt: integer("connectedAt").notNull(),
+    connectedAt: epochMs("connectedAt").notNull(),
   },
   (table) => [index("WhatsAppAccount_shop_idx").on(table.shop)],
 );
 
 // 6. Standalone inbox sign-in. Tokens and session IDs are stored only as SHA-256 hashes.
-export const inboxAuthTokens = sqliteTable("InboxAuthToken", {
+export const inboxAuthTokens = pgTable("InboxAuthToken", {
   tokenHash: text("tokenHash").primaryKey(),
   shop: text("shop").notNull(),
   userId: text("userId"),
-  expiresAt: integer("expiresAt").notNull(),
-  usedAt: integer("usedAt"),
+  expiresAt: epochMs("expiresAt").notNull(),
+  usedAt: epochMs("usedAt"),
 });
 
-export const inboxSessions = sqliteTable(
+export const inboxSessions = pgTable(
   "InboxSession",
   {
     idHash: text("idHash").primaryKey(),
     shop: text("shop").notNull(),
     userId: text("userId"),
-    createdAt: integer("createdAt").notNull(),
-    expiresAt: integer("expiresAt").notNull(),
+    createdAt: epochMs("createdAt").notNull(),
+    expiresAt: epochMs("expiresAt").notNull(),
   },
   (table) => [index("InboxSession_shop_idx").on(table.shop)],
 );

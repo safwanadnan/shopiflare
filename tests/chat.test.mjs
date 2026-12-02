@@ -1,38 +1,21 @@
 import assert from "node:assert/strict";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { testDatabase } from "./pg.mjs";
 import { createServer } from "vite";
 
-// Minimal D1 binding over node:sqlite, same shape as tests/shopify-auth.test.mjs.
-function sqliteBinding(db) {
-  function prepare(query, args = []) {
-    return {
-      bind: (...values) => prepare(query, values),
-      first: async () => db.prepare(query).get(...args) ?? null,
-      all: async () => ({ success: true, results: db.prepare(query).all(...args) }),
-      raw: async () => {
-        const statement = db.prepare(query);
-        statement.setReturnArrays(true);
-        return statement.all(...args);
-      },
-      run: async () => ({ success: true, meta: db.prepare(query).run(...args) }),
-    };
-  }
-  return { prepare };
-}
 
 test("chat messages are scoped to a shop and conversation, and validated", async () => {
-  const sqlite = new DatabaseSync(":memory:");
+  const pg = await testDatabase();
+  let db;
   const cacheDir = mkdtempSync(join(tmpdir(), "chatflow-chat-test-"));
   const server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, ws: false } });
   try {
-    for (const file of globSync("migrations/*.sql").sort()) sqlite.exec(readFileSync(file, "utf8"));
     const { getDb } = await server.ssrLoadModule("/app/db.server.ts");
     const chat = await server.ssrLoadModule("/app/services/chat.server.ts");
-    const db = getDb({ DB: sqliteBinding(sqlite) });
+    db = getDb(pg.env);
 
     const a = "00000000-0000-4000-8000-000000000001";
     const b = "00000000-0000-4000-8000-000000000002";
@@ -45,6 +28,14 @@ test("chat messages are scoped to a shop and conversation, and validated", async
     assert.deepEqual(bodies(await chat.listMessages(db, "one.myshopify.com", a)), ["hello", "hi there"]);
     assert.deepEqual(bodies(await chat.listMessages(db, "one.myshopify.com", a, first.id)), ["hi there"]);
     assert.deepEqual(bodies(await chat.listConversations(db, "one.myshopify.com")), ["other", "hi there"]);
+
+    // A long chat opens on its newest 200 messages, oldest first.
+    const c = "00000000-0000-4000-8000-000000000003";
+    for (let i = 0; i < 205; i++) await chat.sendMessage(db, "one.myshopify.com", c, "visitor", `m${i}`);
+    const long = bodies(await chat.listMessages(db, "one.myshopify.com", c));
+    assert.equal(long.length, 200);
+    assert.equal(long[0], "m5");
+    assert.equal(long.at(-1), "m204");
 
     await chat.deleteShopMessages(db, "one.myshopify.com");
     assert.deepEqual(await chat.listConversations(db, "one.myshopify.com"), []);
@@ -59,6 +50,6 @@ test("chat messages are scoped to a shop and conversation, and validated", async
   } finally {
     await server.close();
     rmSync(cacheDir, { recursive: true, force: true });
-    sqlite.close();
+    await pg.drop(db);
   }
 });

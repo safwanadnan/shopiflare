@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ChatMessageRecord } from "../app/db/schema";
 
-// One object per shop. It only fans out new messages to open sockets; D1 holds every message.
+// One object per shop. It only fans out new messages to open sockets; Postgres holds every message.
 // Sockets are tagged "agent" (standalone inbox) or "visitor:<conversation>" (storefront widget).
 export class ShopInbox extends DurableObject<Env> {
   async fetch(request: Request) {

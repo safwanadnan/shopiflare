@@ -1,9 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AbstractFetchFunc } from "@shopify/shopify-api/runtime";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
+import { getDb } from "../db.server";
+import { sessions, shopifyAuthStates as auth, shops } from "../db/schema";
 
 const leaseMs = 60_000;
 const oauthTimeoutMs = 15_000;
-const dbNow = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+// Database clock, so leases don't depend on Worker clock skew.
+const dbNow = sql`(extract(epoch from clock_timestamp()) * 1000)::bigint`;
 
 type AuthMode = "admin" | "background";
 type AuthState = {
@@ -29,25 +33,28 @@ type AuthContext = {
 
 export const shopifyAuthContext = new AsyncLocalStorage<AuthContext>();
 
-export const leaseGeneration = "shop = ? AND generation = ? AND leaseToken = ?";
-export const ownedLease = `${leaseGeneration} AND leaseExpiresAt > ${dbNow}`;
-
-export function leaseBindings(lease: ShopifyAuthLease, generation = lease.generation) {
-  return [lease.shop, generation, lease.token] as const;
+export function ownedLease(lease: ShopifyAuthLease) {
+  return and(
+    eq(auth.shop, lease.shop), eq(auth.generation, lease.generation), eq(auth.leaseToken, lease.token),
+    gt(auth.leaseExpiresAt, dbNow),
+  );
 }
 
 export async function acquireShopifyAuthLease(env: Env, shop: string, waitMs: number): Promise<ShopifyAuthLease> {
   const token = crypto.randomUUID();
   const deadline = Date.now() + waitMs;
   while (true) {
-    const state = await env.DB.prepare(`
-      INSERT INTO ShopifyAuthState (shop, leaseToken, leaseExpiresAt)
-      VALUES (?, ?, ${dbNow} + ?)
-      ON CONFLICT (shop) DO UPDATE SET
-        leaseToken = excluded.leaseToken, leaseExpiresAt = excluded.leaseExpiresAt
-      WHERE ShopifyAuthState.leaseExpiresAt <= ${dbNow}
-      RETURNING generation, authorizedAt, uninstalledAt, leaseExpiresAt AS expiresAt
-    `).bind(shop, token, leaseMs).first<AuthState & { expiresAt: number }>();
+    const [state] = await getDb(env).insert(auth)
+      .values({ shop, leaseToken: token, leaseExpiresAt: sql`${dbNow} + ${leaseMs}` })
+      .onConflictDoUpdate({
+        target: auth.shop,
+        set: { leaseToken: sql`excluded."leaseToken"`, leaseExpiresAt: sql`excluded."leaseExpiresAt"` },
+        setWhere: lte(auth.leaseExpiresAt, dbNow),
+      })
+      .returning({
+        generation: auth.generation, authorizedAt: auth.authorizedAt,
+        uninstalledAt: auth.uninstalledAt, expiresAt: auth.leaseExpiresAt,
+      });
     if (state) return { ...state, shop, token, startedAt: state.expiresAt - leaseMs };
     if (Date.now() >= deadline) {
       throw new Response("Shopify authorization is busy. Retry shortly.", {
@@ -61,12 +68,10 @@ export async function acquireShopifyAuthLease(env: Env, shop: string, waitMs: nu
 
 async function releaseShopifyAuthLease(env: Env, lease: ShopifyAuthLease) {
   try {
-    await env.DB.prepare(`
-      UPDATE ShopifyAuthState SET leaseToken = NULL, leaseExpiresAt = 0
-      WHERE shop = ? AND leaseToken = ?
-    `).bind(lease.shop, lease.token).run();
+    await getDb(env).update(auth).set({ leaseToken: null, leaseExpiresAt: 0 })
+      .where(and(eq(auth.shop, lease.shop), eq(auth.leaseToken, lease.token)));
   } catch {
-    // Expiry still frees the lease if D1 is temporarily unavailable.
+    // Expiry still frees the lease if the database is temporarily unavailable.
     console.warn({ message: "shopify.auth_lease_release_failed" });
   }
 }
@@ -127,25 +132,20 @@ export async function uninstallShopifyCredentials(env: Env, shop: string, trigge
     }
     if (Number.isFinite(eventAt) && eventAt < lease.authorizedAt) return;
 
-    const now = new Date().toISOString();
-    const next = leaseBindings(lease, lease.generation + 1);
-    // The first statement fences the change. Subsequent writes check the new
-    // generation in the same atomic batch, even if the clock crosses expiry.
-    const guard = `EXISTS (SELECT 1 FROM ShopifyAuthState WHERE ${leaseGeneration})`;
-    const results = await env.DB.batch([
-      env.DB.prepare(`
-        UPDATE ShopifyAuthState SET generation = generation + 1, uninstalledAt = ?
-        WHERE ${ownedLease}
-      `).bind(now, ...leaseBindings(lease)),
-      env.DB.prepare(`DELETE FROM Session WHERE shop = ? AND ${guard}`).bind(shop, ...next),
-      env.DB.prepare(`
-        UPDATE Shop SET accessToken = NULL, uninstalledAt = ?, updatedAt = ?
-        WHERE shopifyDomain = ? AND ${guard}
-      `).bind(now, now, shop, ...next),
-    ]);
-    if (results[0].meta.changes !== 1) {
-      throw new Response("Shopify authorization changed during uninstall.", { status: 503 });
-    }
+    const now = new Date();
+    // The fencing UPDATE locks the auth row until commit, so the later writes can't race a new grant.
+    await getDb(env).transaction(async tx => {
+      const fenced = await tx.update(auth)
+        .set({ generation: sql`${auth.generation} + 1`, uninstalledAt: now.toISOString() })
+        .where(ownedLease(lease))
+        .returning({ shop: auth.shop });
+      if (fenced.length !== 1) {
+        throw new Response("Shopify authorization changed during uninstall.", { status: 503 });
+      }
+      await tx.delete(sessions).where(eq(sessions.shop, shop));
+      await tx.update(shops).set({ accessToken: null, uninstalledAt: now, updatedAt: now })
+        .where(eq(shops.shopifyDomain, shop));
+    });
   } finally {
     await releaseShopifyAuthLease(env, lease);
   }

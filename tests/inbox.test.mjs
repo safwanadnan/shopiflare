@@ -1,43 +1,26 @@
 import assert from "node:assert/strict";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { testDatabase } from "./pg.mjs";
 import { createServer } from "vite";
 
-// Minimal D1 binding over node:sqlite, same shape as tests/chat.test.mjs.
-function sqliteBinding(db) {
-  function prepare(query, args = []) {
-    return {
-      bind: (...values) => prepare(query, values),
-      first: async () => db.prepare(query).get(...args) ?? null,
-      all: async () => ({ success: true, results: db.prepare(query).all(...args) }),
-      raw: async () => {
-        const statement = db.prepare(query);
-        statement.setReturnArrays(true);
-        return statement.all(...args);
-      },
-      run: async () => ({ success: true, meta: db.prepare(query).run(...args) }),
-    };
-  }
-  return { prepare };
-}
 
 async function load() {
-  const sqlite = new DatabaseSync(":memory:");
-  for (const file of globSync("migrations/*.sql").sort()) sqlite.exec(readFileSync(file, "utf8"));
+  const pg = await testDatabase();
   const cacheDir = mkdtempSync(join(tmpdir(), "chatflow-inbox-test-"));
   const server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, ws: false } });
   const { getDb } = await server.ssrLoadModule("/app/db.server.ts");
+  const db = getDb(pg.env);
   return {
-    sqlite,
-    db: getDb({ DB: sqliteBinding(sqlite) }),
+    sql: pg.sql,
+    db,
     load: path => server.ssrLoadModule(path),
     async close() {
       await server.close();
       rmSync(cacheDir, { recursive: true, force: true });
-      sqlite.close();
+      await pg.drop(db);
     },
   };
 }
@@ -49,7 +32,7 @@ test("inbox handoff links work once, expire, and sessions end when the shop unin
   const ctx = await load();
   try {
     const auth = await ctx.load("/app/services/inbox-auth.server.ts");
-    ctx.sqlite.prepare("INSERT INTO ShopifyAuthState (shop) VALUES (?)").run(shop);
+    await ctx.sql`INSERT INTO "ShopifyAuthState" (shop) VALUES (${shop})`;
     const now = Date.now();
 
     const token = await auth.createHandoff(ctx.db, shop, "42", now);
@@ -58,7 +41,7 @@ test("inbox handoff links work once, expire, and sessions end when the shop unin
     assert.equal(await auth.redeemHandoff(ctx.db, token, now + 2000), null, "second use is rejected");
     const late = await auth.createHandoff(ctx.db, shop, null, now);
     assert.equal(await auth.redeemHandoff(ctx.db, late, now + 61_000), null, "expired after a minute");
-    assert.equal(ctx.sqlite.prepare("SELECT count(*) AS n FROM InboxAuthToken WHERE tokenHash = ?").get(token).n, 0, "raw tokens are never stored");
+    assert.equal((await ctx.sql`SELECT count(*)::int AS n FROM "InboxAuthToken" WHERE "tokenHash" = ${token}`)[0].n, 0, "raw tokens are never stored");
 
     const setCookie = await auth.createSession(ctx.db, { shop, userId: "42" }, now);
     assert.match(setCookie, /^__Host-cf_inbox=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax;/);
@@ -66,9 +49,9 @@ test("inbox handoff links work once, expire, and sessions end when the shop unin
     assert.equal(await auth.getInboxIdentity(ctx.db, new Request("https://inbox.example/inbox"), now), null);
     assert.equal(await auth.getInboxIdentity(ctx.db, cookieRequest(setCookie), now + 31 * 86_400_000), null, "sessions expire");
 
-    ctx.sqlite.prepare("UPDATE ShopifyAuthState SET uninstalledAt = ? WHERE shop = ?").run(new Date().toISOString(), shop);
+    await ctx.sql`UPDATE "ShopifyAuthState" SET "uninstalledAt" = ${new Date().toISOString()} WHERE shop = ${shop}`;
     assert.equal(await auth.getInboxIdentity(ctx.db, cookieRequest(setCookie), now), null, "uninstalled shops lose access");
-    ctx.sqlite.prepare("UPDATE ShopifyAuthState SET uninstalledAt = NULL WHERE shop = ?").run(shop);
+    await ctx.sql`UPDATE "ShopifyAuthState" SET "uninstalledAt" = NULL WHERE shop = ${shop}`;
 
     await auth.destroySession(ctx.db, cookieRequest(setCookie));
     assert.equal(await auth.getInboxIdentity(ctx.db, cookieRequest(setCookie), now), null, "signed out");

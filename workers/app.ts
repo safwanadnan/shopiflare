@@ -19,20 +19,21 @@ async function readiness(env: Env) {
   );
   let databaseReady = false;
   try {
-    const [expiryGuard] = await env.DB.batch<{ count: number }>([
-      env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'trigger' AND name IN ('Session_offline_expiry_insert', 'Session_offline_expiry_update')"),
-      env.DB.prepare("SELECT refreshTokenExpires FROM Session LIMIT 0"),
-      env.DB.prepare("SELECT generation, authorizedAt, uninstalledAt, leaseToken, leaseExpiresAt FROM ShopifyAuthState LIMIT 0"),
-      env.DB.prepare("SELECT id FROM Shop LIMIT 0"),
-      env.DB.prepare("SELECT id FROM AppSubscription LIMIT 0"),
-      env.DB.prepare("SELECT id FROM ShopifyGdprRequest LIMIT 0"),
-      env.DB.prepare("SELECT id, externalId, status, error FROM ChatMessage LIMIT 0"),
-      env.DB.prepare("SELECT accountId FROM ChatContact LIMIT 0"),
-      env.DB.prepare("SELECT phoneNumberId FROM WhatsAppAccount LIMIT 0"),
-      env.DB.prepare("SELECT tokenHash FROM InboxAuthToken LIMIT 0"),
-      env.DB.prepare("SELECT idHash FROM InboxSession LIMIT 0"),
-    ]);
-    databaseReady = expiryGuard.results[0]?.count === 2;
+    // Fails if any table or column the app reads is missing. Fixed SQL, no input.
+    await getDb(env).$client.unsafe(`
+      SELECT "refreshTokenExpires" FROM "Session" LIMIT 0;
+      SELECT generation, "authorizedAt", "uninstalledAt", "leaseToken", "leaseExpiresAt" FROM "ShopifyAuthState" LIMIT 0;
+      SELECT id FROM "Shop" LIMIT 0;
+      SELECT id FROM "AppSubscription" LIMIT 0;
+      SELECT id FROM "ShopifyGdprRequest" LIMIT 0;
+      SELECT id, "externalId", status, error FROM "ChatMessage" LIMIT 0;
+      SELECT "accountId" FROM "ChatContact" LIMIT 0;
+      SELECT "phoneNumberId" FROM "WhatsAppAccount" LIMIT 0;
+      SELECT "tokenHash" FROM "InboxAuthToken" LIMIT 0;
+      SELECT "idHash" FROM "InboxSession" LIMIT 0;
+    `);
+    const [guard] = await getDb(env).$client`SELECT count(*)::int AS count FROM pg_constraint WHERE conname = 'Session_offline_expiry'`;
+    databaseReady = guard.count === 1;
   } catch (error) {
     logger.error("readiness.database_failed", { error });
   }
