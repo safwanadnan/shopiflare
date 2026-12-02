@@ -1,256 +1,102 @@
-import { useEffect } from "react";
-import type {
-  ActionFunctionArgs,
-  HeadersFunction,
-  LoaderFunctionArgs,
-} from "react-router";
-import { useFetcher } from "react-router";
-import { useAppBridge } from "@shopify/app-bridge-react";
-import { getShopify } from "../shopify.server";
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { getShopify } from "../shopify.server";
+import { getDb } from "../db.server";
+import { listConversations } from "../services/chat.server";
+
+const UPCOMING_CHANNELS = [
+  { title: "Email automations", icon: "email", body: "Abandoned cart, order confirmation and win-back emails." },
+  { title: "SMS", icon: "phone", body: "Order updates and COD confirmations by text message." },
+  { title: "WhatsApp", icon: "chat", body: "Two-way WhatsApp messaging and order notifications." },
+  { title: "Robocalls", icon: "phone-out", body: "Automated voice calls to confirm cash-on-delivery orders." },
+] as const;
 
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
-  const shopify = getShopify(context.cloudflare.env);
-  await shopify.authenticate.admin(request);
-
-  return null;
-};
-
-export const action = async ({ request, context }: ActionFunctionArgs) => {
-  const shopify = getShopify(context.cloudflare.env);
-  const { admin } = await shopify.authenticate.admin(request);
-  const color = ["Red", "Orange", "Yellow", "Green"][
-    Math.floor(Math.random() * 4)
-  ];
-  const response = await admin.graphql(
-    `#graphql
-      mutation populateProduct($product: ProductCreateInput!) {
-        productCreate(product: $product) {
-          product {
-            id
-            title
-            handle
-            status
-            variants(first: 10) {
-              edges {
-                node {
-                  id
-                  price
-                  barcode
-                  createdAt
-                }
-              }
-            }
-          }
-        }
-      }`,
-    {
-      variables: {
-        product: {
-          title: `${color} Snowboard`,
-        },
-      },
-    },
-  );
-  const responseJson = await response.json();
-
-  const product = responseJson.data!.productCreate!.product!;
-  const variantId = product.variants.edges[0]!.node!.id!;
-
-  const variantResponse = await admin.graphql(
-    `#graphql
-    mutation shopifyReactRouterTemplateUpdateVariant($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
-      productVariantsBulkUpdate(productId: $productId, variants: $variants) {
-        productVariants {
-          id
-          price
-          barcode
-          createdAt
-        }
-      }
-    }`,
-    {
-      variables: {
-        productId: product.id,
-        variants: [{ id: variantId, price: "100.00" }],
-      },
-    },
-  );
-
-  const variantResponseJson = await variantResponse.json();
-
+  const env = context.cloudflare.env;
+  const { session } = await getShopify(env).authenticate.admin(request);
+  const conversations = await listConversations(getDb(env), session.shop);
   return {
-    product: responseJson!.data!.productCreate!.product,
-    variant:
-      variantResponseJson!.data!.productVariantsBulkUpdate!.productVariants,
+    // app embed handle = extensions/chat-widget/blocks/chat.liquid
+    themeEmbedUrl: `shopify://admin/themes/current/editor?context=apps&activateAppId=${env.SHOPIFY_API_KEY}/chat`,
+    conversations: conversations.length,
+    awaitingReply: conversations.filter((c) => c.sender === "visitor").length,
   };
 };
 
 export default function Index() {
-  const fetcher = useFetcher<typeof action>();
-
-  const shopify = useAppBridge();
-  const isLoading =
-    ["loading", "submitting"].includes(fetcher.state) &&
-    fetcher.formMethod === "POST";
-
-  useEffect(() => {
-    if (fetcher.data?.product?.id) {
-      shopify.toast.show("Product created");
-    }
-  }, [fetcher.data?.product?.id, shopify]);
-
-  const generateProduct = () => fetcher.submit({}, { method: "POST" });
+  const { themeEmbedUrl, conversations, awaitingReply } = useLoaderData<typeof loader>();
 
   return (
-    <s-page heading="Shopify app template">
-      <s-button slot="primary-action" onClick={generateProduct}>
-        Generate a product
+    <s-page heading="ChatFlow">
+      <s-button slot="primary-action" variant="primary" href="/app/inbox">
+        Open inbox
       </s-button>
 
-      <s-section heading="Congrats on creating a new Shopify app 🎉">
-        <s-paragraph>
-          This embedded app template uses{" "}
-          <s-link
-            href="https://shopify.dev/docs/apps/tools/app-bridge"
-            target="_blank"
-          >
-            App Bridge
-          </s-link>{" "}
-          interface examples like an{" "}
-          <s-link href="/app/additional">additional page in the app nav</s-link>
-          , as well as an{" "}
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql"
-            target="_blank"
-          >
-            Admin GraphQL
-          </s-link>{" "}
-          mutation demo, to provide a starting point for app development.
-        </s-paragraph>
-      </s-section>
-      <s-section heading="Get started with products">
-        <s-paragraph>
-          Generate a product with GraphQL and get the JSON output for that
-          product. Learn more about the{" "}
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql/latest/mutations/productCreate"
-            target="_blank"
-          >
-            productCreate
-          </s-link>{" "}
-          mutation in our API references.
-        </s-paragraph>
-        <s-stack direction="inline" gap="base">
-          <s-button
-            onClick={generateProduct}
-            {...(isLoading ? { loading: true } : {})}
-          >
-            Generate a product
-          </s-button>
-          {fetcher.data?.product && (
-            <s-button
-              onClick={() => {
-                shopify.intents.invoke?.("edit:shopify/Product", {
-                  value: fetcher.data?.product?.id,
-                });
-              }}
-              target="_blank"
-              variant="tertiary"
-            >
-              Edit product
-            </s-button>
-          )}
-        </s-stack>
-        {fetcher.data?.product && (
-          <s-section heading="productCreate mutation">
-            <s-stack direction="block" gap="base">
-              <s-box
-                padding="base"
-                borderWidth="base"
-                borderRadius="base"
-                background="subdued"
-              >
-                <pre style={{ margin: 0 }}>
-                  <code>{JSON.stringify(fetcher.data.product, null, 2)}</code>
-                </pre>
-              </s-box>
-
-              <s-heading>productVariantsBulkUpdate mutation</s-heading>
-              <s-box
-                padding="base"
-                borderWidth="base"
-                borderRadius="base"
-                background="subdued"
-              >
-                <pre style={{ margin: 0 }}>
-                  <code>{JSON.stringify(fetcher.data.variant, null, 2)}</code>
-                </pre>
-              </s-box>
+      <s-section heading="Setup guide">
+        <s-stack gap="base">
+          <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
+            <s-stack gap="small-200">
+              <s-text type="strong">1. Turn on the chat widget</s-text>
+              <s-text color="subdued">Enable the ChatFlow app embed in your theme editor and save.</s-text>
             </s-stack>
-          </s-section>
-        )}
+            <s-button href={themeEmbedUrl} target="_top">
+              Open theme editor
+            </s-button>
+          </s-stack>
+          <s-divider />
+          <s-stack direction="inline" gap="base" alignItems="center" justifyContent="space-between">
+            <s-stack gap="small-200">
+              <s-text type="strong">2. Reply to shoppers</s-text>
+              <s-text color="subdued">New messages appear in your inbox within a few seconds.</s-text>
+            </s-stack>
+            <s-button href="/app/inbox">Open inbox</s-button>
+          </s-stack>
+        </s-stack>
       </s-section>
 
-      <s-section slot="aside" heading="App template specs">
-        <s-paragraph>
-          <s-text>Framework: </s-text>
-          <s-link href="https://reactrouter.com/" target="_blank">
-            React Router
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>Interface: </s-text>
-          <s-link
-            href="https://shopify.dev/docs/api/app-home/using-polaris-components"
-            target="_blank"
-          >
-            Polaris web components
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>API: </s-text>
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql"
-            target="_blank"
-          >
-            GraphQL
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>Database: </s-text>
-          <s-link href="https://orm.drizzle.team/" target="_blank">
-            Drizzle ORM (Cloudflare D1)
-          </s-link>
-        </s-paragraph>
+      <s-section heading="Live chat">
+        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+          <s-box padding="base" borderRadius="base" background="subdued">
+            <s-text color="subdued">Conversations</s-text>
+            <s-heading>{conversations}</s-heading>
+          </s-box>
+          <s-box padding="base" borderRadius="base" background="subdued">
+            <s-text color="subdued">Awaiting reply</s-text>
+            <s-heading>{awaitingReply}</s-heading>
+          </s-box>
+        </s-grid>
       </s-section>
 
-      <s-section slot="aside" heading="Next steps">
-        <s-unordered-list>
-          <s-list-item>
-            Build an{" "}
-            <s-link
-              href="https://shopify.dev/docs/apps/getting-started/build-app-example"
-              target="_blank"
-            >
-              example app
-            </s-link>
-          </s-list-item>
-          <s-list-item>
-            Explore Shopify&apos;s API with{" "}
-            <s-link
-              href="https://shopify.dev/docs/apps/tools/graphiql-admin-api"
-              target="_blank"
-            >
-              GraphiQL
-            </s-link>
-          </s-list-item>
-        </s-unordered-list>
+      <s-section heading="Channels">
+        <s-grid gridTemplateColumns="repeat(auto-fill, minmax(220px, 1fr))" gap="base">
+          <s-box padding="base" borderRadius="base" border="base">
+            <s-stack gap="small-200">
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <s-icon type="chat" />
+                <s-text type="strong">Live chat</s-text>
+                <s-badge tone="success">Active</s-badge>
+              </s-stack>
+              <s-text color="subdued">Chat with shoppers in real time from your storefront.</s-text>
+              <s-link href="/app/inbox">Open inbox</s-link>
+            </s-stack>
+          </s-box>
+          {UPCOMING_CHANNELS.map(({ title, icon, body }) => (
+            <s-box key={title} padding="base" borderRadius="base" border="base">
+              <s-stack gap="small-200">
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <s-icon type={icon} />
+                  <s-text type="strong">{title}</s-text>
+                  <s-badge>Coming soon</s-badge>
+                </s-stack>
+                <s-text color="subdued">{body}</s-text>
+              </s-stack>
+            </s-box>
+          ))}
+        </s-grid>
       </s-section>
     </s-page>
   );
 }
 
-export const headers: HeadersFunction = (headersArgs: any) => {
-  return boundary.headers(headersArgs);
-};
+export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);
