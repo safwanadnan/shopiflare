@@ -44,7 +44,7 @@
         <img class="cf-avatar" alt="" hidden>
         <div class="cf-heading"><p class="cf-title"></p><p class="cf-subtitle"></p></div>
         <button type="button" class="cf-close cf-history-toggle" aria-label="Your conversations" aria-pressed="false">${svg(HISTORY)}</button>
-        <button type="button" class="cf-close" aria-label="Close chat">${svg(CLOSE)}</button>
+        <button type="button" class="cf-close cf-dismiss" aria-label="Close chat">${svg(CLOSE)}</button>
       </header>
       <div class="cf-history" hidden>
         <p class="cf-history-title">Your conversations</p>
@@ -292,7 +292,7 @@
   launcher.addEventListener("click", () => toggle(panel.hidden));
   historyToggle.addEventListener("click", () => showHistory(history.hidden));
   $(".cf-new").addEventListener("click", () => openConversation(crypto.randomUUID()));
-  $(".cf-close").addEventListener("click", () => toggle(false));
+  $(".cf-dismiss").addEventListener("click", () => toggle(false));
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !panel.hidden) toggle(false);
   });
