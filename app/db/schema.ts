@@ -193,6 +193,22 @@ export const shopifyGdprRequests = sqliteTable(
   ],
 );
 
+// 5. ChatMessage Table (storefront live chat, one row per message)
+export const chatMessages = sqliteTable(
+  "ChatMessage",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    shop: text("shop").notNull(),
+    conversation: text("conversation").notNull(),
+    sender: text("sender", { enum: ["visitor", "agent"] }).notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("createdAt").notNull(),
+  },
+  (table) => [
+    index("ChatMessage_shop_conversation_id_idx").on(table.shop, table.conversation, table.id),
+  ],
+);
+
 // ==========================================
 // Relations
 // ==========================================
@@ -226,6 +242,8 @@ export type InsertShopRecord = typeof shops.$inferInsert;
 
 export type AppSubscriptionRecord = typeof appSubscriptions.$inferSelect;
 export type InsertAppSubscriptionRecord = typeof appSubscriptions.$inferInsert;
+
+export type ChatMessageRecord = typeof chatMessages.$inferSelect;
 
 export type ShopifyGdprRequestRecord = typeof shopifyGdprRequests.$inferSelect;
 export type InsertShopifyGdprRequestRecord = typeof shopifyGdprRequests.$inferInsert;

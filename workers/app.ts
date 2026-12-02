@@ -21,6 +21,7 @@ async function readiness(env: Env) {
       env.DB.prepare("SELECT id FROM Shop LIMIT 0"),
       env.DB.prepare("SELECT id FROM AppSubscription LIMIT 0"),
       env.DB.prepare("SELECT id FROM ShopifyGdprRequest LIMIT 0"),
+      env.DB.prepare("SELECT id FROM ChatMessage LIMIT 0"),
     ]);
     databaseReady = expiryGuard.results[0]?.count === 2;
   } catch (error) {

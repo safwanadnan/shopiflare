@@ -2,6 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 import { getDb } from "../db.server";
 import { shopifyGdprRequests } from "../db/schema";
 import { verifyShopifyWebhook } from "../services/shopify-webhook-auth.server";
+import { deleteShopMessages } from "../services/chat.server";
 
 const complianceTopics = ["customers/data_request", "customers/redact", "shop/redact"];
 
@@ -13,8 +14,12 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
     return new Response("Missing or invalid webhook ID", { status: 400 });
   }
 
+  const db = getDb(env);
+  // shortcut: chats are keyed by anonymous visitor ids, not customer ids, so customers/* needs no lookup yet; link them before storing customer data.
+  if (topic === "shop/redact") await deleteShopMessages(db, shop);
+
   // Keep the intake independent of the Shop row, which may already be gone.
-  await getDb(env).insert(shopifyGdprRequests).values({
+  await db.insert(shopifyGdprRequests).values({
     id: [shop, topic, deliveryId].join(":"),
     shopDomain: shop,
     topic,
