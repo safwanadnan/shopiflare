@@ -15,6 +15,8 @@
   };
   const CLOSE = '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
   const svg = (inner, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${inner}</svg>`;
+  // ChatFlow mark from brand-kit/logo/chatflow-mark-white.svg, drawn in the launcher's icon color.
+  const MARK = '<svg class="cf-icon-open" viewBox="0 0 744 737" fill="currentColor" aria-hidden="true"><path transform="translate(-228 -231)" d="M548.5 231.0L834.5 231.0A18 18 0 0 1 847.3 261.7L544.3 564.7A18 18 0 0 1 531.5 570.0L245.5 570.0A18 18 0 0 1 232.7 539.3L535.7 236.3A18 18 0 0 1 548.5 231.0ZM443.3 937.5C479.4 648.3 650.9 469.6 942.3 441.3A28 28 0 0 1 972.0 468.8L972.0 612.9A28 28 0 0 1 947.2 641.3C776.3 667.5 665.4 763.8 647.9 941.3A28 28 0 0 1 619.2 968.0L470.6 968.0A28 28 0 0 1 443.3 937.5Z"/></svg>';
 
   let conversation = localStorage.getItem(KEY);
   if (!conversation) {
@@ -34,10 +36,10 @@
         <textarea class="cf-input" name="body" rows="1" maxlength="2000" required></textarea>
         <button type="submit" class="cf-send" disabled></button>
       </form>
-      <p class="cf-note"></p>
+      <div class="cf-footer"></div>
     </section>
     <button type="button" class="cf-launcher" aria-expanded="false">
-      ${svg(ICONS[cfg.launcherIcon] || ICONS.chat, "cf-icon-open")}${svg(CLOSE, "cf-icon-close")}
+      ${ICONS[cfg.launcherIcon] ? svg(ICONS[cfg.launcherIcon], "cf-icon-open") : MARK}${svg(CLOSE, "cf-icon-close")}
       <span class="cf-launcher-label"></span>
       <span class="cf-unread" hidden></span>
     </button>`;
@@ -55,7 +57,24 @@
   panel.setAttribute("aria-label", cfg.title || "Chat");
   $(".cf-title").textContent = cfg.title;
   $(".cf-subtitle").textContent = cfg.subtitle;
-  $(".cf-note").textContent = cfg.privacy;
+  const footer = $(".cf-footer");
+  if (cfg.privacy) {
+    const note = document.createElement("p");
+    note.className = "cf-note";
+    note.textContent = cfg.privacy;
+    footer.append(note);
+  }
+  if (cfg.branding) {
+    const powered = document.createElement("a");
+    powered.className = "cf-powered";
+    powered.href = "https://usechatflow.com/?utm_source=widget";
+    powered.target = "_blank";
+    powered.rel = "noopener";
+    powered.setAttribute("aria-label", "Powered by ChatFlow");
+    powered.innerHTML = '<span aria-hidden="true">Powered by</span><span class="cf-wordmark" aria-hidden="true"></span>';
+    root.style.setProperty("--cf-wordmark", `url("${cfg.branding}")`);
+    footer.append(powered);
+  }
   $(".cf-launcher-label").textContent = cfg.launcherLabel;
   launcher.setAttribute("aria-label", cfg.launcherLabel || "Open chat");
   input.placeholder = cfg.placeholder || "";
@@ -199,7 +218,7 @@
     el.classList.remove("cf-pending");
     if (!res?.ok) {
       el.classList.add("cf-failed");
-      el.querySelector(".cf-meta").textContent = "Not sent. Check your connection and try again.";
+      el.querySelector(".cf-meta").textContent = "Message not sent. Check your connection and try again.";
       return;
     }
     const { message } = await res.json();

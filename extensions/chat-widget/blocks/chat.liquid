@@ -6,9 +6,10 @@
   endif
 -%}
 {%- if show_widget -%}
+  {%- comment -%} Blank colors fall back to ChatFlow's design tokens in chat.css (light or dark). {%- endcomment -%}
   <div
     id="chatflow"
-    class="cf-pos-{{ s.position }} cf-shape-{{ s.launcher_style }}{% unless s.show_on_mobile %} cf-hide-mobile{% endunless %}{% if s.shadow %} cf-shadow{% endif %}"
+    class="cf-pos-{{ s.position }} cf-shape-{{ s.launcher_style }} cf-scheme-{{ s.color_scheme }} cf-font-{{ s.font }}{% unless s.show_on_mobile %} cf-hide-mobile{% endunless %}{% if s.shadow %} cf-shadow{% endif %}"
     data-endpoint="/apps/chatflow/chat"
     data-title="{{ s.title | escape }}"
     data-subtitle="{{ s.subtitle | escape }}"
@@ -19,20 +20,21 @@
     data-launcher-icon="{{ s.launcher_icon }}"
     data-privacy="{{ s.privacy_note | escape }}"
     data-avatar="{% if s.avatar != blank %}{{ s.avatar | image_url: width: 96 }}{% endif %}"
+    data-branding="{% if s.show_branding %}{{ 'chatflow-wordmark.svg' | asset_url }}{% endif %}"
     data-auto-open="{{ s.auto_open_seconds }}"
     data-show-timestamps="{{ s.show_timestamps }}"
     data-sound="{{ s.sound }}"
     style="
-      --cf-accent: {{ s.launcher_bg }};
-      --cf-launcher-fg: {{ s.launcher_fg }};
-      --cf-header-bg: {{ s.header_bg }};
-      --cf-header-fg: {{ s.header_fg }};
-      --cf-panel-bg: {{ s.panel_bg }};
-      --cf-panel-fg: {{ s.panel_fg }};
-      --cf-visitor-bg: {{ s.visitor_bg }};
-      --cf-visitor-fg: {{ s.visitor_fg }};
-      --cf-agent-bg: {{ s.agent_bg }};
-      --cf-agent-fg: {{ s.agent_fg }};
+      {%- if s.launcher_bg != blank %}--cf-launcher-bg: {{ s.launcher_bg }};{% endif -%}
+      {%- if s.launcher_fg != blank %}--cf-launcher-fg: {{ s.launcher_fg }};{% endif -%}
+      {%- if s.header_bg != blank %}--cf-header-bg: {{ s.header_bg }};{% endif -%}
+      {%- if s.header_fg != blank %}--cf-header-fg: {{ s.header_fg }};{% endif -%}
+      {%- if s.panel_bg != blank %}--cf-panel-bg: {{ s.panel_bg }};{% endif -%}
+      {%- if s.panel_fg != blank %}--cf-panel-fg: {{ s.panel_fg }};{% endif -%}
+      {%- if s.visitor_bg != blank %}--cf-visitor-bg: {{ s.visitor_bg }};{% endif -%}
+      {%- if s.visitor_fg != blank %}--cf-visitor-fg: {{ s.visitor_fg }};{% endif -%}
+      {%- if s.agent_bg != blank %}--cf-agent-bg: {{ s.agent_bg }};{% endif -%}
+      {%- if s.agent_fg != blank %}--cf-agent-fg: {{ s.agent_fg }};{% endif -%}
       --cf-size: {{ s.launcher_size }}px;
       --cf-offset-x: {{ s.offset_x }}px;
       --cf-offset-y: {{ s.offset_y }}px;
@@ -40,7 +42,6 @@
       --cf-width: {{ s.panel_width }}px;
       --cf-height: {{ s.panel_height }}px;
       --cf-font-size: {{ s.font_size }}px;
-      {% if s.font == 'system' %}--cf-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;{% endif %}
     "
   ></div>
   {{ 'chat.css' | asset_url | stylesheet_tag }}
@@ -79,19 +80,18 @@
       "id": "launcher_icon",
       "label": "Icon",
       "options": [
+        { "value": "chatflow", "label": "ChatFlow mark" },
         { "value": "chat", "label": "Chat bubble" },
         { "value": "help", "label": "Question mark" },
         { "value": "headset", "label": "Headset" },
         { "value": "message", "label": "Message" }
       ],
-      "default": "chat"
+      "default": "chatflow"
     },
     { "type": "text", "id": "launcher_label", "label": "Label", "default": "Chat with us", "info": "Shown on the pill style, and read by screen readers on every style." },
     { "type": "range", "id": "launcher_size", "label": "Size", "min": 40, "max": 80, "step": 2, "unit": "px", "default": 56 },
-    { "type": "range", "id": "offset_x", "label": "Side spacing", "min": 0, "max": 100, "step": 2, "unit": "px", "default": 20 },
-    { "type": "range", "id": "offset_y", "label": "Bottom spacing", "min": 0, "max": 200, "step": 2, "unit": "px", "default": 20, "info": "Raise it if the button covers another app's widget." },
-    { "type": "color", "id": "launcher_bg", "label": "Button color", "default": "#1a1a1a", "info": "Also used for links and the send button." },
-    { "type": "color", "id": "launcher_fg", "label": "Button icon color", "default": "#ffffff" },
+    { "type": "range", "id": "offset_x", "label": "Side spacing", "min": 0, "max": 100, "step": 2, "unit": "px", "default": 24 },
+    { "type": "range", "id": "offset_y", "label": "Bottom spacing", "min": 0, "max": 200, "step": 2, "unit": "px", "default": 24, "info": "Raise it if the button covers another app's widget." },
     { "type": "checkbox", "id": "show_on_mobile", "label": "Show on mobile", "default": true },
     { "type": "checkbox", "id": "hide_on_cart", "label": "Hide on cart page", "default": false },
 
@@ -99,24 +99,39 @@
     { "type": "text", "id": "title", "label": "Title", "default": "Chat with us" },
     { "type": "text", "id": "subtitle", "label": "Subtitle", "default": "We typically reply in a few minutes" },
     { "type": "image_picker", "id": "avatar", "label": "Avatar or logo" },
-    { "type": "textarea", "id": "greeting", "label": "Welcome message", "default": "Assalam o Alaikum! 👋 How can we help you today?" },
+    { "type": "textarea", "id": "greeting", "label": "Welcome message", "default": "Assalam o Alaikum. How can we help you today?" },
     { "type": "text", "id": "placeholder", "label": "Input placeholder", "default": "Type your message…" },
     { "type": "text", "id": "send_label", "label": "Send button label", "default": "Send" },
     { "type": "text", "id": "privacy_note", "label": "Footer note", "info": "Optional, for example a link-free privacy notice." },
-    { "type": "range", "id": "panel_width", "label": "Width", "min": 300, "max": 460, "step": 10, "unit": "px", "default": 370 },
-    { "type": "range", "id": "panel_height", "label": "Height", "min": 400, "max": 720, "step": 10, "unit": "px", "default": 560 },
-    { "type": "range", "id": "radius", "label": "Corner radius", "min": 0, "max": 28, "step": 2, "unit": "px", "default": 16 },
+    { "type": "checkbox", "id": "show_branding", "label": "Show Powered by ChatFlow", "default": true },
+    { "type": "range", "id": "panel_width", "label": "Width", "min": 300, "max": 460, "step": 10, "unit": "px", "default": 380 },
+    { "type": "range", "id": "panel_height", "label": "Height", "min": 400, "max": 720, "step": 10, "unit": "px", "default": 580 },
+    { "type": "range", "id": "radius", "label": "Corner radius", "min": 0, "max": 28, "step": 2, "unit": "px", "default": 10 },
     { "type": "checkbox", "id": "shadow", "label": "Drop shadow", "default": true },
 
     { "type": "header", "content": "Colors" },
-    { "type": "color", "id": "header_bg", "label": "Header background", "default": "#1a1a1a" },
-    { "type": "color", "id": "header_fg", "label": "Header text", "default": "#ffffff" },
-    { "type": "color", "id": "panel_bg", "label": "Window background", "default": "#ffffff" },
-    { "type": "color", "id": "panel_fg", "label": "Window text", "default": "#1a1a1a" },
-    { "type": "color", "id": "visitor_bg", "label": "Shopper message background", "default": "#1a1a1a" },
-    { "type": "color", "id": "visitor_fg", "label": "Shopper message text", "default": "#ffffff" },
-    { "type": "color", "id": "agent_bg", "label": "Store message background", "default": "#f1f1f1" },
-    { "type": "color", "id": "agent_fg", "label": "Store message text", "default": "#1a1a1a" },
+    {
+      "type": "select",
+      "id": "color_scheme",
+      "label": "Color scheme",
+      "options": [
+        { "value": "light", "label": "Light" },
+        { "value": "dark", "label": "Dark" },
+        { "value": "auto", "label": "Match shopper's device" }
+      ],
+      "default": "light"
+    },
+    { "type": "paragraph", "content": "Leave a color blank to use ChatFlow's colors for the scheme above." },
+    { "type": "color", "id": "launcher_bg", "label": "Button color", "info": "Launcher and send button." },
+    { "type": "color", "id": "launcher_fg", "label": "Button icon and text" },
+    { "type": "color", "id": "header_bg", "label": "Header background" },
+    { "type": "color", "id": "header_fg", "label": "Header text" },
+    { "type": "color", "id": "panel_bg", "label": "Window background" },
+    { "type": "color", "id": "panel_fg", "label": "Window text" },
+    { "type": "color", "id": "visitor_bg", "label": "Shopper message background" },
+    { "type": "color", "id": "visitor_fg", "label": "Shopper message text" },
+    { "type": "color", "id": "agent_bg", "label": "Store message background" },
+    { "type": "color", "id": "agent_fg", "label": "Store message text" },
 
     { "type": "header", "content": "Typography" },
     {
@@ -124,12 +139,13 @@
       "id": "font",
       "label": "Font",
       "options": [
+        { "value": "chatflow", "label": "ChatFlow (Instrument Sans and Sora)" },
         { "value": "theme", "label": "Same as my theme" },
         { "value": "system", "label": "System font" }
       ],
-      "default": "theme"
+      "default": "chatflow"
     },
-    { "type": "range", "id": "font_size", "label": "Text size", "min": 12, "max": 18, "step": 1, "unit": "px", "default": 14 },
+    { "type": "range", "id": "font_size", "label": "Text size", "min": 12, "max": 18, "step": 1, "unit": "px", "default": 15 },
 
     { "type": "header", "content": "Behavior" },
     { "type": "range", "id": "auto_open_seconds", "label": "Open automatically after", "min": 0, "max": 60, "step": 5, "unit": "s", "default": 0, "info": "0 turns it off. Opens once per visitor." },
