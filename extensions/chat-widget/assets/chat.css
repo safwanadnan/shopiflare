@@ -212,17 +212,28 @@
   border-radius: var(--cf-radius-md);
 }
 #chatflow .cf-form:focus-within { border-color: var(--cf-focus); }
+/* Themes style bare <textarea> (Dawn adds a background, shadow and min-height), so reset all of it. */
 #chatflow .cf-input {
   flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
   max-height: 120px;
+  margin: 0;
   padding: 6px 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--cf-ink);
   font: inherit;
+  letter-spacing: inherit;
   resize: none;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
 }
+#chatflow .cf-input:focus, #chatflow .cf-input:focus-visible { box-shadow: none; outline: none; }
 #chatflow .cf-input::placeholder { color: var(--cf-muted); opacity: 1; }
 #chatflow .cf-send {
   padding: 8px 16px;
