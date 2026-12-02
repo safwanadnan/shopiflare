@@ -1,7 +1,8 @@
 // Top-level bindings are for local development. Use a named environment for releases.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "shopiflare",
+  "name": "chatflow",
+  "account_id": "0d83fd4b7ef346ca248a5f974bb98c6b",
   "compatibility_date": "2026-09-14",
   "compatibility_flags": [
     "nodejs_compat"
@@ -24,33 +25,33 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "shopiflare-shopify-app-db-dev",
-      "database_id": "<your-dev-database-id>",
+      "database_name": "chatflow-db-dev",
+      "database_id": "c8074c25-5c2c-4e1a-8d07-a7461b673b2f",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
-    "SHOPIFY_API_KEY": "<your-dev-client-id>",
-    "SCOPES": "write_products",
+    "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
+    "SCOPES": "write_app_proxy",
     "ENVIRONMENT": "local",
     "SHOPIFY_APP_URL": "http://localhost:3000",
     "SHOP_CUSTOM_DOMAIN": ""
   },
   "env": {
     "development": {
-      "name": "shopiflare-development",
+      "name": "chatflow-development",
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "shopiflare-shopify-app-db-dev",
-          "database_id": "<your-dev-database-id>",
+          "database_name": "chatflow-db-dev",
+          "database_id": "c8074c25-5c2c-4e1a-8d07-a7461b673b2f",
           "migrations_dir": "migrations"
         }
       ],
       "vars": {
-        "SHOPIFY_APP_URL": "https://shopiflare-development.<your-account>.workers.dev",
-        "SHOPIFY_API_KEY": "<your-dev-client-id>",
-        "SCOPES": "write_products",
+        "SHOPIFY_APP_URL": "https://chatflow-development.usechatflow.workers.dev",
+        "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
+        "SCOPES": "write_app_proxy",
         "ENVIRONMENT": "development",
         "SHOP_CUSTOM_DOMAIN": ""
       },
@@ -64,19 +65,19 @@
       }
     },
     "production": {
-      "name": "shopiflare",
+      "name": "chatflow",
       "d1_databases": [
         {
           "binding": "DB",
-          "database_name": "shopiflare-shopify-app-db-prod",
-          "database_id": "<your-production-database-id>",
+          "database_name": "chatflow-db-prod",
+          "database_id": "c7156ff5-bb4f-42c3-be2f-737a2d1d09b9",
           "migrations_dir": "migrations"
         }
       ],
       "vars": {
-        "SHOPIFY_APP_URL": "https://shopiflare.<your-account>.workers.dev",
-        "SHOPIFY_API_KEY": "<your-production-client-id>",
-        "SCOPES": "write_products",
+        "SHOPIFY_APP_URL": "https://chatflow.usechatflow.workers.dev",
+        "SHOPIFY_API_KEY": "1dfcf46678a6aa690f184241e19bce3c",
+        "SCOPES": "write_app_proxy",
         "ENVIRONMENT": "production",
         "SHOP_CUSTOM_DOMAIN": ""
       },

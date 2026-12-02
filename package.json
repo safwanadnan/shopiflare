@@ -1,5 +1,5 @@
 {
-  "name": "shopiflare",
+  "name": "chatflow",
   "private": true,
   "scripts": {
     "build": "react-router build",

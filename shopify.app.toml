@@ -1,9 +1,8 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
-client_id = "<your-production-client-id>"
-name = "Shopiflare"
-handle = "shopiflare"
-application_url = "https://shopiflare.<your-account>.workers.dev"
+client_id = "1dfcf46678a6aa690f184241e19bce3c"
+name = "ChatFlow"
+application_url = "https://chatflow.usechatflow.workers.dev"
 embedded = true
 
 [build]
@@ -34,11 +33,16 @@ api_version = "2026-10"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "write_products"
+scopes = "write_app_proxy"
 
 [auth]
 redirect_urls = [
-  "https://shopiflare.<your-account>.workers.dev/auth/callback",
-  "https://shopiflare.<your-account>.workers.dev/auth/shopify/callback",
-  "https://shopiflare.<your-account>.workers.dev/api/auth/callback"
+  "https://chatflow.usechatflow.workers.dev/auth/callback",
+  "https://chatflow.usechatflow.workers.dev/auth/shopify/callback",
+  "https://chatflow.usechatflow.workers.dev/api/auth/callback"
 ]
+
+[app_proxy]
+url = "https://chatflow.usechatflow.workers.dev/apps/chatflow"
+subpath = "chatflow"
+prefix = "apps"
