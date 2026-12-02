@@ -31,6 +31,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   if (!identity) throw redirect("/inbox");
   return {
     numbers: await listAccounts(db, identity.shop),
+    maxNumbers: MAX_NUMBERS_PER_SHOP,
     available: isConfigured(env),
     signup: canEmbeddedSignup(env) ? { appId: env.META_APP_ID, configId: env.META_CONFIG_ID, version: GRAPH_VERSION } : null,
   };
@@ -142,12 +143,12 @@ function useEmbeddedSignup(signup: { appId: string; configId: string; version: s
 }
 
 export default function Channels() {
-  const { numbers, available, signup } = useLoaderData<typeof loader>();
+  const { numbers, maxNumbers, available, signup } = useLoaderData<typeof loader>();
   const fetcher = useFetcher<typeof action>();
   const busy = fetcher.state !== "idle";
   const result = fetcher.state === "idle" ? fetcher.data : undefined;
   const embedded = useEmbeddedSignup(signup, (data) => void fetcher.submit(data, { method: "POST" }));
-  const full = numbers.length >= MAX_NUMBERS_PER_SHOP;
+  const full = numbers.length >= maxNumbers;
 
   return (
     <main className="page">
@@ -190,7 +191,7 @@ export default function Channels() {
         {!available ? (
           <p className="notice">WhatsApp is being set up for ChatFlow. You'll be able to connect your numbers here soon.</p>
         ) : full ? (
-          <p className="notice">You've connected the maximum of {MAX_NUMBERS_PER_SHOP} numbers.</p>
+          <p className="notice">You've connected the maximum of {maxNumbers} numbers.</p>
         ) : (
           <div className="connect">
             {signup && (
