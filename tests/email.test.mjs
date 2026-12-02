@@ -164,14 +164,15 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
 
 test("provisioning creates the store's tenant and subdomain, publishes only its DNS, and waits for verification", async () => {
   const ctx = await setup();
+  const env = { ...ctx.env, POSTSHIBA_SENDING_ZONE: "mail.chatflow.tech" };
   const originalFetch = globalThis.fetch;
   const calls = [];
   let verified = false;
   const domain = {
-    id: "dom1", name: "one.chatflow.tech", sending_allowed: false, last_verification_error: null,
-    dkim_cname_host: "ps1._domainkey.one.chatflow.tech", dkim_cname_target: "dom1.customers.postshiba.com",
-    return_path_host: "rp.one.chatflow.tech", return_path_target: "rp.postshiba.com",
-    dmarc_host: "_dmarc.one.chatflow.tech", dmarc_record: "v=DMARC1; p=none;",
+    id: "dom1", name: "one.mail.chatflow.tech", sending_allowed: false, last_verification_error: null,
+    dkim_cname_host: "ps1._domainkey.one.mail.chatflow.tech", dkim_cname_target: "dom1.customers.postshiba.com",
+    return_path_host: "rp.one.mail.chatflow.tech", return_path_target: "rp.postshiba.com",
+    dmarc_host: "_dmarc.one.mail.chatflow.tech", dmarc_record: "v=DMARC1; p=none;",
   };
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -181,11 +182,12 @@ test("provisioning creates the store's tenant and subdomain, publishes only its 
     if (url.pathname === "/api/v1/teams/team1/tenants") return method === "GET" ? Response.json([]) : Response.json({ id: "tn1", name: "one.myshopify.com" });
     if (url.pathname === "/api/v1/teams/team1/sending_domains") {
       if (method === "GET") return Response.json([]);
-      assert.deepEqual(JSON.parse(init.body), { sending_domain: { name: "one.chatflow.tech", tenant_id: "tn1" } });
+      assert.deepEqual(JSON.parse(init.body), { sending_domain: { name: "one.mail.chatflow.tech", tenant_id: "tn1" } });
       return Response.json(domain);
     }
     if (url.pathname === "/api/v1/sending_domains/dom1/verify") return Response.json({ ...domain, sending_allowed: verified });
-    if (url.pathname === "/client/v4/zones") return cf([{ id: "z1" }]);
+    // The sending zone is a label inside the Cloudflare zone, as with mail.usechatflow.com.
+    if (url.pathname === "/client/v4/zones") return cf(url.searchParams.get("name") === "chatflow.tech" ? [{ id: "z1" }] : []);
     if (url.pathname === "/client/v4/zones/z1/dns_records") {
       if (method === "GET") return cf(url.searchParams.get("type") === "TXT" ? [{ id: "r9", content: '"v=DMARC1; p=none;"' }] : []);
       return cf({ id: "new" });
@@ -195,21 +197,21 @@ test("provisioning creates the store's tenant and subdomain, publishes only its 
   try {
     const email = await ctx.load("/app/services/email/email.server.ts");
     const shop = "one.myshopify.com";
-    await email.ensureSendingDomain(ctx.env, ctx.db, shop, null);
+    await email.ensureSendingDomain(env, ctx.db, shop, null);
     const job = ctx.queued.shift();
     assert.deepEqual(job, { type: "provision", shop });
-    await assert.rejects(email.handleEmailJob(ctx.env, job), /not verified yet/, "the queue retries until DNS verifies");
+    await assert.rejects(email.handleEmailJob(env, job), /not verified yet/, "the queue retries until DNS verifies");
     assert.equal(calls.filter(c => c === "POST /client/v4/zones/z1/dns_records").length, 2, "existing matching records are left alone");
 
     verified = true;
     calls.length = 0;
-    await email.handleEmailJob(ctx.env, job);
+    await email.handleEmailJob(env, job);
     assert.ok(!calls.includes("POST /api/v1/teams/team1/tenants"), "a rerun reuses the saved tenant");
     const settings = await email.loadEmailSettings(ctx.db, shop);
-    assert.deepEqual([settings.tenantId, settings.domainName, settings.domainStatus], ["tn1", "one.chatflow.tech", "ready"]);
+    assert.deepEqual([settings.tenantId, settings.domainName, settings.domainStatus], ["tn1", "one.mail.chatflow.tech", "ready"]);
 
     const { publishDns } = await ctx.load("/app/services/email/sending-domain.server.ts");
-    await assert.rejects(publishDns(ctx.env, { ...domain, dmarc_host: "_dmarc.chatflow.tech" }), /Unexpected DNS records/, "never writes outside the store's subdomain");
+    await assert.rejects(publishDns(env, { ...domain, dmarc_host: "_dmarc.chatflow.tech" }), /Unexpected DNS records/, "never writes outside the store's subdomain");
   } finally {
     globalThis.fetch = originalFetch;
     await ctx.close();

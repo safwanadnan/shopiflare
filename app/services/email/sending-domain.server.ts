@@ -29,8 +29,12 @@ export async function publishDns(env: EmailEnv, domain: SendingDomain) {
   ];
   // The records come from PostShiba; never let them touch anything outside this store's subdomain.
   if (records.some(r => !r.content || !r.name.endsWith(`.${domain.name}`))) throw new Error(`Unexpected DNS records for ${domain.name}`);
-  const [zone] = await cloudflare<{ id: string }[]>(env, "GET", `/zones?name=${encodeURIComponent(env.POSTSHIBA_SENDING_ZONE!)}`);
-  if (!zone) throw new Error(`Cloudflare zone ${env.POSTSHIBA_SENDING_ZONE} not found`);
+  // The sending zone may be a label inside a Cloudflare zone (mail.usechatflow.com lives in usechatflow.com).
+  let zone: { id: string } | undefined;
+  for (let name = env.POSTSHIBA_SENDING_ZONE!; !zone && name.includes("."); name = name.slice(name.indexOf(".") + 1)) {
+    [zone] = await cloudflare<{ id: string }[]>(env, "GET", `/zones?name=${encodeURIComponent(name)}`);
+  }
+  if (!zone) throw new Error(`No Cloudflare zone holds ${env.POSTSHIBA_SENDING_ZONE}`);
   for (const record of records) {
     const [existing] = await cloudflare<{ id: string; content: string }[]>(env, "GET", `/zones/${zone.id}/dns_records?type=${record.type}&name=${encodeURIComponent(record.name)}`);
     const body = { ...record, ttl: 1, proxied: false };
