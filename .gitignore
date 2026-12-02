@@ -41,3 +41,6 @@ pnpm-lock.yaml
 .wrangler/
 .mf/
 worker-configuration.d.ts
+
+# Design-quality hook cache
+.impeccable/hook.cache.json

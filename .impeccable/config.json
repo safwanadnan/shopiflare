@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument sans",
+        "createdAt": "2026-12-02T18:02:05.358Z",
+        "reason": "brand-kit/README.md and tokens.json specify Instrument Sans as ChatFlow's sans family for all UI text"
+      }
+    ]
+  }
+}
