@@ -4,7 +4,7 @@ import { requestContext } from "../app/services/request-context.server";
 import { getDb } from "../app/db.server";
 import { getInboxIdentity, isSameOrigin } from "../app/services/inbox-auth.server";
 import { connectSocket, verifyWidgetToken } from "../app/services/realtime.server";
-import { failCampaign, handleEmailJob, postShibaFields, startDueCampaigns, type EmailJob } from "../app/services/email/email.server";
+import { handleEmailJob, jobExhausted, postShibaFields, startDueCampaigns, type EmailJob } from "../app/services/email/email.server";
 import { handleTracking } from "../app/services/email/tracking-routes.server";
 
 export { ShopInbox } from "./shop-inbox";
@@ -126,10 +126,11 @@ export default {
         } catch (error) {
           logger.error("email.job_failed", { error, type: message.body.type, attempts: message.attempts, ...postShibaFields(error) });
           if (message.attempts >= 5) {
-            if (message.body.type === "campaign") await failCampaign(env, message.body.campaignId, error).catch(() => {});
+            await jobExhausted(env, message.body, error).catch(() => {});
             message.ack();
           } else {
-            message.retry({ delaySeconds: Math.min(300, 10 * 2 ** message.attempts) });
+            // DNS for a new sending domain usually verifies within minutes; other jobs back off faster.
+            message.retry({ delaySeconds: message.body.type === "provision" ? 60 * message.attempts : Math.min(300, 10 * 2 ** message.attempts) });
           }
         }
       });

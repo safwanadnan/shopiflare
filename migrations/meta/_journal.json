@@ -15,6 +15,13 @@
       "when": 1796238563743,
       "tag": "20261202190923_email",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796245837826,
+      "tag": "20261202211037_email_sending_domain",
+      "breakpoints": true
     }
   ]
 }

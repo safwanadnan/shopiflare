@@ -55,7 +55,8 @@
         "META_APP_ID": "",
         "META_CONFIG_ID": "",
     "POSTSHIBA_CLUSTER_ID": "",
-    "POSTSHIBA_FROM_DOMAIN": ""
+    "POSTSHIBA_TEAM_ID": "",
+        "POSTSHIBA_SENDING_ZONE": ""
   },
   "env": {
     "development": {
@@ -93,7 +94,8 @@
         "META_APP_ID": "",
         "META_CONFIG_ID": "",
         "POSTSHIBA_CLUSTER_ID": "KjkWrj",
-        "POSTSHIBA_FROM_DOMAIN": "usechatflow.com"
+        "POSTSHIBA_TEAM_ID": "KJkZQe",
+        "POSTSHIBA_SENDING_ZONE": "chatflow.tech"
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"
@@ -139,7 +141,8 @@
         "META_APP_ID": "",
         "META_CONFIG_ID": "",
         "POSTSHIBA_CLUSTER_ID": "",
-        "POSTSHIBA_FROM_DOMAIN": ""
+        "POSTSHIBA_TEAM_ID": "",
+        "POSTSHIBA_SENDING_ZONE": ""
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"

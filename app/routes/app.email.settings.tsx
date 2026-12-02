@@ -4,7 +4,7 @@ import { useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getShopify } from "../shopify.server";
 import { getDb } from "../db.server";
-import { loadEmailSettings, parseSettingsForm, saveEmailSettings } from "../services/email/email.server";
+import { ensureSendingDomain, loadEmailSettings, parseSettingsForm, saveEmailSettings } from "../services/email/email.server";
 import { emailConfigured, fromAddress, type EmailEnv } from "../services/email/postshiba.server";
 import { FONTS, renderEmail, type Brand } from "../services/email/render";
 import { STARTERS } from "../services/email/starters";
@@ -13,18 +13,26 @@ import { EmailPreview } from "../components/email-editor";
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const env = context.cloudflare.env as EmailEnv;
   const { session } = await getShopify(env).authenticate.admin(request);
-  const settings = await loadEmailSettings(getDb(env), session.shop);
+  const db = getDb(env);
+  const settings = await loadEmailSettings(db, session.shop);
+  await ensureSendingDomain(env, db, session.shop, settings.domainStatus);
   return {
     settings,
     sendingReady: emailConfigured(env),
-    fromPreview: env.POSTSHIBA_FROM_DOMAIN ? fromAddress(env, session.shop, settings.fromName) : null,
+    fromPreview: settings.domainName ? fromAddress(settings.domainName, settings.fromName) : null,
   };
 };
 
 export const action = async ({ request, context }: ActionFunctionArgs) => {
   const env = context.cloudflare.env;
   const { session } = await getShopify(env).authenticate.admin(request);
-  const parsed = parseSettingsForm(await request.formData());
+  const form = await request.formData();
+  if (form.get("intent") === "retry-domain") {
+    const db = getDb(env);
+    await ensureSendingDomain(env, db, session.shop, (await loadEmailSettings(db, session.shop)).domainStatus, true);
+    return { ok: true as const, message: "Retrying domain setup" };
+  }
+  const parsed = parseSettingsForm(form);
   if ("error" in parsed) return { ok: false as const, error: parsed.error };
   await saveEmailSettings(getDb(env), session.shop, parsed);
   return { ok: true as const };
@@ -43,7 +51,7 @@ export default function EmailSettingsPage() {
 
   useEffect(() => {
     if (fetcher.state !== "idle" || !fetcher.data) return;
-    if (fetcher.data.ok) shopify.toast.show("Settings saved");
+    if (fetcher.data.ok) shopify.toast.show(("message" in fetcher.data && fetcher.data.message) || "Settings saved");
     else shopify.toast.show(fetcher.data.error, { isError: true });
   }, [fetcher.state, fetcher.data]);
 
@@ -58,6 +66,15 @@ export default function EmailSettingsPage() {
               <s-email-field name="replyTo" label="Reply-to email" defaultValue={settings.replyTo} details="Replies to your emails go here." />
               {fromPreview && <s-text color="subdued">Emails are sent from {fromPreview}</s-text>}
               {!sendingReady && <s-banner tone="warning">Email sending isn't connected yet. Your settings will apply once it is.</s-banner>}
+              {sendingReady && settings.domainStatus === "provisioning" && (
+                <s-banner tone="info">Setting up your sending domain{settings.domainName ? ` ${settings.domainName}` : ""}. This usually takes a few minutes.</s-banner>
+              )}
+              {settings.domainStatus === "failed" && (
+                <s-banner tone="critical" heading="Your sending domain isn't set up">
+                  {settings.domainError}
+                  <s-button slot="secondary-actions" onClick={() => fetcher.submit({ intent: "retry-domain" }, { method: "post" })}>Retry setup</s-button>
+                </s-banner>
+              )}
             </s-stack>
           </s-section>
 

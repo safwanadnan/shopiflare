@@ -7,7 +7,7 @@ import { getShopify } from "../shopify.server";
 import { getDb } from "../db.server";
 import { emailCampaigns, emailSends, emailSubscribers, shops } from "../db/schema";
 import { CAMPAIGN_STATUS as STATUS, ContentFields, EmailEditor, submitIntent } from "../components/email-editor";
-import { loadEmailSettings, parseContentForm, sendTestEmail, startCampaign, UUID } from "../services/email/email.server";
+import { ensureSendingDomain, loadEmailSettings, parseContentForm, sendTestEmail, startCampaign, UUID } from "../services/email/email.server";
 import { emailConfigured, type EmailEnv } from "../services/email/postshiba.server";
 import { parseBlocks } from "../services/email/render";
 
@@ -34,11 +34,12 @@ export const loader = async ({ request, context, params }: LoaderFunctionArgs) =
     }).from(emailSends).where(eq(emailSends.campaignId, campaign.id)),
     db.query.shops.findFirst({ where: eq(shops.shopifyDomain, shop), columns: { currency: true } }),
   ]);
+  await ensureSendingDomain(env, db, shop, settings.domainStatus);
   const { html: _h, text: _t, links: _l, ...rest } = campaign;
   return {
     campaign: { ...rest, blocks: parseBlocks(campaign.blocks) },
     settings: { brand: settings.brand, shopName: settings.shopName, shopAddress: settings.shopAddress, fromName: settings.fromName, smartSending: settings.smartSending, smartSendingHours: settings.smartSendingHours },
-    audience: audience.n, report, currency: shopRow?.currency ?? "USD", sendingReady: emailConfigured(env),
+    audience: audience.n, report, currency: shopRow?.currency ?? "USD", sendingReady: emailConfigured(env) && settings.domainStatus === "ready",
   };
 };
 
@@ -160,7 +161,7 @@ export default function CampaignEditor() {
           <s-button slot="secondary-actions" onClick={() => send("unschedule")}>Cancel schedule</s-button>
         </s-banner>
       )}
-      {!sendingReady && <s-banner tone="warning">Email sending isn't connected yet. You can build and save this campaign now.</s-banner>}
+      {!sendingReady && <s-banner tone="warning">Sending isn't ready yet: your sending domain is still being set up. You can build and save this campaign now.</s-banner>}
 
       <fetcher.Form method="post" id="campaign-form">
         <s-stack gap="base">

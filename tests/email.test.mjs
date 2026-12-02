@@ -17,7 +17,7 @@ async function setup() {
   const env = {
     ...pg.env,
     SHOPIFY_APP_URL: "https://app.example", SHOPIFY_API_KEY: "key", SHOPIFY_API_SECRET: "secret",
-    POSTSHIBA_API_KEY: "ps-key", POSTSHIBA_FROM_DOMAIN: "mail.example.com", POSTSHIBA_WEBHOOK_SECRET: "whsec",
+    POSTSHIBA_API_KEY: "ps-key", POSTSHIBA_TEAM_ID: "team1", POSTSHIBA_SENDING_ZONE: "chatflow.tech", CLOUDFLARE_DNS_TOKEN: "cf", POSTSHIBA_WEBHOOK_SECRET: "whsec",
     EMAIL_QUEUE: { send: async body => queued.push(body), sendBatch: async messages => queued.push(...messages.map(m => m.body)) },
   };
   return {
@@ -96,6 +96,8 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
     const email = await ctx.load("/app/services/email/email.server.ts");
     const shop = "one.myshopify.com";
     await ctx.sql`INSERT INTO "Shop" (id, "shopifyDomain", name, currency) VALUES ('77', ${shop}, 'One Shop', 'USD')`;
+    assert.match(await email.startCampaign(ctx.env, ctx.db, shop, "00000000-0000-4000-8000-000000000000") ?? "", /not found/i);
+    await ctx.sql`INSERT INTO "EmailSettings" (shop, "tenantId", "domainName", "domainStatus") VALUES (${shop}, 'tn1', 'one.chatflow.tech', 'ready')`;
     await ctx.sql`INSERT INTO "EmailSubscriber" (shop, "customerId", email, "firstName", consent) VALUES
       (${shop}, 1, 'a@x.com', 'Ann', 'subscribed'), (${shop}, 2, 'b@x.com', null, 'unsubscribed'),
       (${shop}, 3, 'c@x.com', 'Cy', 'subscribed'), ('two.myshopify.com', 4, 'd@x.com', null, 'subscribed')`;
@@ -112,7 +114,8 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
     assert.equal(bulks.length, 1);
     const [{ body, headers }] = bulks;
     assert.equal(headers["X-Capsule-Cluster-Id"], undefined);
-    assert.equal(body.from, '"One Shop" <one@mail.example.com>');
+    assert.equal(body.from, '"One Shop" <hello@one.chatflow.tech>');
+    assert.equal(body.tenant, "tn1", "each store sends as its own PostShiba tenant");
     assert.deepEqual(body.messages.map(m => m.to).sort(), ["a@x.com", "c@x.com"], "only this shop's subscribed customers");
     assert.match(body.headers["List-Unsubscribe"], /^<https:\/\/app\.example\/e\/u\/\{\{ t \}\}>$/);
     const sends = await ctx.sql`SELECT id, email, "messageId" FROM "EmailSend" ORDER BY email`;
@@ -153,6 +156,60 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
     await email.redactEmailData(ctx.db, shop);
     assert.equal((await ctx.sql`SELECT 1 FROM "EmailSubscriber" WHERE shop = ${shop}`).length, 0);
     assert.equal((await ctx.sql`SELECT 1 FROM "EmailSubscriber" WHERE shop = 'two.myshopify.com'`).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await ctx.close();
+  }
+});
+
+test("provisioning creates the store's tenant and subdomain, publishes only its DNS, and waits for verification", async () => {
+  const ctx = await setup();
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let verified = false;
+  const domain = {
+    id: "dom1", name: "one.chatflow.tech", sending_allowed: false, last_verification_error: null,
+    dkim_cname_host: "ps1._domainkey.one.chatflow.tech", dkim_cname_target: "dom1.customers.postshiba.com",
+    return_path_host: "rp.one.chatflow.tech", return_path_target: "rp.postshiba.com",
+    dmarc_host: "_dmarc.one.chatflow.tech", dmarc_record: "v=DMARC1; p=none;",
+  };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url.pathname}`);
+    const cf = result => Response.json({ success: true, result });
+    if (url.pathname === "/api/v1/teams/team1/tenants") return method === "GET" ? Response.json([]) : Response.json({ id: "tn1", name: "one.myshopify.com" });
+    if (url.pathname === "/api/v1/teams/team1/sending_domains") {
+      if (method === "GET") return Response.json([]);
+      assert.deepEqual(JSON.parse(init.body), { sending_domain: { name: "one.chatflow.tech", tenant_id: "tn1" } });
+      return Response.json(domain);
+    }
+    if (url.pathname === "/api/v1/sending_domains/dom1/verify") return Response.json({ ...domain, sending_allowed: verified });
+    if (url.pathname === "/client/v4/zones") return cf([{ id: "z1" }]);
+    if (url.pathname === "/client/v4/zones/z1/dns_records") {
+      if (method === "GET") return cf(url.searchParams.get("type") === "TXT" ? [{ id: "r9", content: '"v=DMARC1; p=none;"' }] : []);
+      return cf({ id: "new" });
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  try {
+    const email = await ctx.load("/app/services/email/email.server.ts");
+    const shop = "one.myshopify.com";
+    await email.ensureSendingDomain(ctx.env, ctx.db, shop, null);
+    const job = ctx.queued.shift();
+    assert.deepEqual(job, { type: "provision", shop });
+    await assert.rejects(email.handleEmailJob(ctx.env, job), /not verified yet/, "the queue retries until DNS verifies");
+    assert.equal(calls.filter(c => c === "POST /client/v4/zones/z1/dns_records").length, 2, "existing matching records are left alone");
+
+    verified = true;
+    calls.length = 0;
+    await email.handleEmailJob(ctx.env, job);
+    assert.ok(!calls.includes("POST /api/v1/teams/team1/tenants"), "a rerun reuses the saved tenant");
+    const settings = await email.loadEmailSettings(ctx.db, shop);
+    assert.deepEqual([settings.tenantId, settings.domainName, settings.domainStatus], ["tn1", "one.chatflow.tech", "ready"]);
+
+    const { publishDns } = await ctx.load("/app/services/email/sending-domain.server.ts");
+    await assert.rejects(publishDns(ctx.env, { ...domain, dmarc_host: "_dmarc.chatflow.tech" }), /Unexpected DNS records/, "never writes outside the store's subdomain");
   } finally {
     globalThis.fetch = originalFetch;
     await ctx.close();

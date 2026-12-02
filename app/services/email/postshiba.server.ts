@@ -4,12 +4,14 @@ export type EmailEnv = Env & {
   POSTSHIBA_API_KEY?: string; // Full or Send-only key
   POSTSHIBA_WEBHOOK_SECRET?: string; // delivery webhook endpoint's signing secret
   POSTSHIBA_CLUSTER_ID?: string; // Marketing (bulk) cluster; PostShiba picks one if empty
-  POSTSHIBA_FROM_DOMAIN?: string; // verified sending domain, e.g. mail.usechatflow.com
+  POSTSHIBA_TEAM_ID?: string; // for tenant and domain provisioning
+  POSTSHIBA_SENDING_ZONE?: string; // each store sends from <store>.<zone>, e.g. scrptble-test.chatflow.tech
+  CLOUDFLARE_DNS_TOKEN?: string; // DNS edit on the sending zone, to publish each store's records
 };
 
 const BASE = "https://app.postshiba.com/api/v1";
 
-export const emailConfigured = (env: EmailEnv) => Boolean(env.POSTSHIBA_API_KEY && env.POSTSHIBA_FROM_DOMAIN);
+export const emailConfigured = (env: EmailEnv) => Boolean(env.POSTSHIBA_API_KEY && env.POSTSHIBA_TEAM_ID && env.POSTSHIBA_SENDING_ZONE && env.CLOUDFLARE_DNS_TOKEN);
 
 export class PostShibaError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -21,6 +23,7 @@ export class PostShibaError extends Error {
 }
 
 async function call<T>(env: EmailEnv, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  path = path.replace(":team", env.POSTSHIBA_TEAM_ID ?? "");
   if (!emailConfigured(env)) throw new PostShibaError(0, "not_configured", "Email sending isn't set up yet.");
   const response = await fetch(`${BASE}${path}`, {
     method,
@@ -42,6 +45,7 @@ async function call<T>(env: EmailEnv, method: "GET" | "POST", path: string, body
 export type BulkMessage = { to: string; variables: Record<string, string>; unique_args?: Record<string, string | number> };
 export type BulkRequest = {
   from: string;
+  tenant: string;
   subject: string;
   html: string;
   text: string;
@@ -62,15 +66,29 @@ export async function findBulk(env: EmailEnv, reference: string) {
   return list.find(bulk => (bulk as { reference?: string }).reference === reference) ?? null;
 }
 
-export const sendOne = (env: EmailEnv, message: { from: string; to: string[]; subject: string; html: string; text: string; reply_to?: string }) =>
+export const sendOne = (env: EmailEnv, message: { from: string; tenant: string; to: string[]; subject: string; html: string; text: string; reply_to?: string }) =>
   call<{ id?: string }>(env, "POST", "/emails", message);
 
-/** "Store Name" <store-handle@mail.example.com>, with the display name reduced to safe characters. */
-export function fromAddress(env: EmailEnv, shop: string, fromName: string) {
-  const local = shop.replace(/\.myshopify\.com$/, "").replace(/[^a-z0-9-]/gi, "").slice(0, 60) || "store";
+/** "Store Name" <hello@store.chatflow.tech>, with the display name reduced to safe characters. */
+export function fromAddress(domain: string, fromName: string) {
   const name = fromName.replace(/["\\<>\r\n]/g, "").trim().slice(0, 80);
-  return `${name ? `"${name}" ` : ""}<${local}@${env.POSTSHIBA_FROM_DOMAIN}>`;
+  return `${name ? `"${name}" ` : ""}<hello@${domain}>`;
 }
+
+// ---------- tenants and sending domains (https://www.postshiba.com/docs/guides/build-an-esp) ----------
+
+export type Tenant = { id: string; name: string };
+export type SendingDomain = {
+  id: string; name: string; sending_allowed: boolean; last_verification_error: string | null;
+  dkim_cname_host: string; dkim_cname_target: string | null; return_path_host: string; return_path_target: string;
+  dmarc_host: string; dmarc_record: string;
+};
+export const listTenants = (env: EmailEnv) => call<Tenant[]>(env, "GET", "/teams/:team/tenants");
+export const createTenant = (env: EmailEnv, name: string) => call<Tenant>(env, "POST", "/teams/:team/tenants", { tenant: { name } });
+export const listDomains = (env: EmailEnv) => call<SendingDomain[]>(env, "GET", "/teams/:team/sending_domains");
+export const createDomain = (env: EmailEnv, name: string, tenantId: string) =>
+  call<SendingDomain>(env, "POST", "/teams/:team/sending_domains", { sending_domain: { name, tenant_id: tenantId } });
+export const verifyDomain = (env: EmailEnv, id: string) => call<SendingDomain>(env, "POST", `/sending_domains/${encodeURIComponent(id)}/verify`);
 
 export type DeliveryEvent = {
   event: "processed" | "delivered" | "deferred" | "bounce" | "dropped" | "spamreport" | "unsubscribe" | string;

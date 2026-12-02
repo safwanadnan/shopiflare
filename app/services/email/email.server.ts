@@ -6,6 +6,7 @@ import { getShopify } from "../../shopify.server";
 import { logger } from "../logger.server";
 import { sendAppEvent, type AppEvent } from "./app-events.server";
 import { emailConfigured, findBulk, fromAddress, sendBulk, sendOne, PostShibaError, type DeliveryEvent, type EmailEnv } from "./postshiba.server";
+import { provisionSending } from "./sending-domain.server";
 import { DEFAULT_BRAND, parseBlocks, parseBrand, renderEmail, renderSubject, type Brand } from "./render";
 import { STARTERS } from "./starters";
 
@@ -16,6 +17,7 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 export type EmailJob =
   | { type: "sync"; shop: string; cursor: string | null }
+  | { type: "provision"; shop: string }
   | { type: "campaign"; campaignId: string }
   | { type: "consent"; shop: string; customerId: number; state: "SUBSCRIBED" | "UNSUBSCRIBED" }
   | { type: "import"; shop: string; rows: ImportRow[] }
@@ -32,8 +34,9 @@ async function shopProfile(db: AppDb, shop: string) {
 }
 
 export type EmailSettings = { fromName: string; replyTo: string; brand: Brand; smartSending: boolean; smartSendingHours: number; syncStatus: string; syncedAt: Date | null };
+type SendingIdentity = { tenantId: string | null; domainName: string | null; domainStatus: string | null; domainError: string | null };
 
-export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailSettings & { shopName: string; shopAddress: string }> {
+export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailSettings & SendingIdentity & { shopName: string; shopAddress: string }> {
   const [row, profile] = await Promise.all([db.query.emailSettings.findFirst({ where: eq(emailSettings.shop, shop) }), shopProfile(db, shop)]);
   return {
     fromName: row?.fromName || profile.name,
@@ -43,6 +46,10 @@ export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailS
     smartSendingHours: row?.smartSendingHours ?? 16,
     syncStatus: row?.syncStatus ?? "idle",
     syncedAt: row?.syncedAt ?? null,
+    tenantId: row?.tenantId ?? null,
+    domainName: row?.domainName ?? null,
+    domainStatus: row?.domainStatus ?? null,
+    domainError: row?.domainError ?? null,
     shopName: profile.name,
     shopAddress: profile.address,
   };
@@ -63,6 +70,20 @@ export function parseSettingsForm(form: FormData): { error: string } | Omit<Emai
 export async function saveEmailSettings(db: AppDb, shop: string, values: Partial<typeof emailSettings.$inferInsert>) {
   const row = { ...values, shop, updatedAt: new Date() };
   await db.insert(emailSettings).values(row).onConflictDoUpdate({ target: emailSettings.shop, set: row });
+}
+
+/** Starts setting up the store's tenant and sending domain the first time an email page loads, or after a failure when retry is set. */
+export async function ensureSendingDomain(env: QueueEnv, db: AppDb, shop: string, status: string | null, retry = false) {
+  if (!emailConfigured(env) || status === "ready" || status === "provisioning" || (status === "failed" && !retry)) return;
+  await saveEmailSettings(db, shop, { domainStatus: "provisioning", domainError: null });
+  await env.EMAIL_QUEUE.send({ type: "provision", shop });
+}
+
+/** Why this store can't send right now, in words for the merchant; null when it can. */
+function sendingBlocked(env: EmailEnv, settings: SendingIdentity) {
+  if (!emailConfigured(env)) return "Email sending isn't set up yet.";
+  if (settings.domainStatus !== "ready" || !settings.tenantId || !settings.domainName) return "Your sending domain is still being set up. Try again in a few minutes.";
+  return null;
 }
 
 // ---------- subscribers (mirrors of Shopify customers) ----------
@@ -250,12 +271,13 @@ export const postShibaFields = (error: unknown) => error instanceof PostShibaErr
 
 export async function sendTestEmail(env: EmailEnv, db: AppDb, shop: string, to: string, campaign: { subject: string; previewText: string; blocks: unknown }) {
   if (!EMAIL.test(to)) return { error: "Enter a valid email address." };
-  if (!emailConfigured(env)) return { error: "Email sending isn't set up yet." };
   const settings = await loadEmailSettings(db, shop);
+  const blocked = sendingBlocked(env, settings);
+  if (blocked) return { error: blocked };
   const { html, text } = renderEmail({ blocks: parseBlocks(campaign.blocks), brand: settings.brand, previewText: campaign.previewText, shopName: settings.shopName, shopAddress: settings.shopAddress, appUrl: env.SHOPIFY_APP_URL, mode: "preview" });
   const subject = renderSubject(campaign.subject, { kind: "preview", shopName: settings.shopName });
   try {
-    await sendOne(env, { from: fromAddress(env, shop, settings.fromName), to: [to], subject: `[Test] ${subject}`, html, text, ...(settings.replyTo ? { reply_to: settings.replyTo } : {}) });
+    await sendOne(env, { from: fromAddress(settings.domainName!, settings.fromName), tenant: settings.tenantId!, to: [to], subject: `[Test] ${subject}`, html, text, ...(settings.replyTo ? { reply_to: settings.replyTo } : {}) });
     return { ok: true as const };
   } catch (error) {
     logger.error("email.test_send_failed", { shopDomain: shop, error, ...postShibaFields(error) });
@@ -271,13 +293,14 @@ export async function startCampaign(env: QueueEnv, db: AppDb, shop: string, camp
   if (!campaign.subject.trim()) return "Add a subject line.";
   const blocks = parseBlocks(campaign.blocks);
   if (!blocks.length) return "Add some content to the email.";
-  if (!emailConfigured(env)) return "Email sending isn't set up yet.";
+  const settings = await loadEmailSettings(db, shop);
+  const blocked = sendingBlocked(env, settings);
+  if (blocked) return blocked;
   if (scheduledAt) {
     if (scheduledAt.getTime() < Date.now() + 60_000) return "Pick a time at least a minute from now.";
     await db.update(emailCampaigns).set({ status: "scheduled", scheduledAt, updatedAt: new Date() }).where(eq(emailCampaigns.id, campaignId));
     return null;
   }
-  const settings = await loadEmailSettings(db, shop);
   const { html, text, links } = renderEmail({ blocks, brand: settings.brand, previewText: campaign.previewText, shopName: settings.shopName, shopAddress: settings.shopAddress, appUrl: env.SHOPIFY_APP_URL, mode: "send" });
   const [started] = await db.update(emailCampaigns)
     .set({ status: "sending", html, text, links, cursor: 0, recipients: 0, error: null, sentAt: new Date(), updatedAt: new Date() })
@@ -304,6 +327,8 @@ async function sendCampaignBatch(env: QueueEnv, db: AppDb, campaignId: string) {
   if (!campaign || campaign.status !== "sending" || !campaign.html) return;
   const { shop } = campaign;
   const [settings, profile] = await Promise.all([loadEmailSettings(db, shop), shopProfile(db, shop)]);
+  const blocked = sendingBlocked(env, settings);
+  if (blocked) throw new Error(blocked);
 
   const batch = await db.select().from(emailSubscribers)
     .where(and(eq(emailSubscribers.shop, shop), eq(emailSubscribers.consent, "subscribed"), gt(emailSubscribers.customerId, campaign.cursor)))
@@ -333,7 +358,8 @@ async function sendCampaignBatch(env: QueueEnv, db: AppDb, campaignId: string) {
     // A retry after a timeout must not send twice.
     if (pending.length && !(await findBulk(env, reference))) {
       const result = await sendBulk(env, {
-        from: fromAddress(env, shop, settings.fromName),
+        from: fromAddress(settings.domainName!, settings.fromName),
+        tenant: settings.tenantId!,
         subject: renderSubject(campaign.subject, { kind: "send" }),
         html: campaign.html,
         text: campaign.text ?? "",
@@ -479,6 +505,7 @@ export async function handleEmailJob(env: QueueEnv, job: EmailJob) {
   const db = getDb(env);
   switch (job.type) {
     case "sync": return syncPage(env, db, job.shop, job.cursor);
+    case "provision": return provisionSending(env, db, job.shop);
     case "campaign": return sendCampaignBatch(env, db, job.campaignId);
     case "consent": return pushConsent(env, job.shop, job.customerId, job.state);
     case "import": return importRows(env, db, job.shop, job.rows);
@@ -491,11 +518,16 @@ export async function handleEmailJob(env: QueueEnv, job: EmailJob) {
   }
 }
 
-/** Marks a campaign failed after the queue gives up on it, so merchants don't see "Sending" forever. */
-export async function failCampaign(env: Env, campaignId: string, error: unknown) {
-  const message = error instanceof PostShibaError ? error.message : "Sending stopped because of an error. Contact support.";
-  await getDb(env).update(emailCampaigns).set({ status: "failed", error: message, updatedAt: new Date() })
-    .where(and(eq(emailCampaigns.id, campaignId), eq(emailCampaigns.status, "sending")));
+/** After the queue gives up on a job, record the failure so merchants don't see "Sending" or "Setting up" forever. */
+export async function jobExhausted(env: Env, job: EmailJob, error: unknown) {
+  const message = error instanceof PostShibaError ? error.message : null;
+  if (job.type === "campaign") {
+    await getDb(env).update(emailCampaigns).set({ status: "failed", error: message ?? "Sending stopped because of an error. Contact support.", updatedAt: new Date() })
+      .where(and(eq(emailCampaigns.id, job.campaignId), eq(emailCampaigns.status, "sending")));
+  }
+  if (job.type === "provision") {
+    await saveEmailSettings(getDb(env), job.shop, { domainStatus: "failed", domainError: message ?? "We couldn't set up your sending domain. Retry, or contact support." });
+  }
 }
 
 // ---------- privacy ----------

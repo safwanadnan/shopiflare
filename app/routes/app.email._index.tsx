@@ -6,6 +6,7 @@ import { getShopify } from "../shopify.server";
 import { getDb } from "../db.server";
 import { emailCampaigns, emailSends, emailSettings, emailSubscribers, shops } from "../db/schema";
 import { emailConfigured, type EmailEnv } from "../services/email/postshiba.server";
+import { ensureSendingDomain } from "../services/email/email.server";
 
 const stats = {
   sent: count(),
@@ -41,6 +42,8 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
     db.select({ id: emailCampaigns.id }).from(emailCampaigns).where(and(eq(emailCampaigns.shop, shop), eq(emailCampaigns.status, "sent"))).limit(1),
   ]);
 
+  await ensureSendingDomain(env, db, shop, settings?.domainStatus ?? null);
+
   return {
     totals, monthSent: month.sent, daily, campaigns, subscribed: subscribers.n,
     currency: shopRow?.currency ?? "USD",
@@ -49,7 +52,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
       { label: "Sync your subscribers from Shopify", done: Boolean(settings?.syncedAt), href: "/app/email/subscribers", action: "Sync subscribers" },
       { label: "Send your first campaign", done: Boolean(sentCampaign), href: "/app/email/campaigns/new", action: "Create campaign" },
     ],
-    sendingReady: emailConfigured(env),
+    sendingReady: emailConfigured(env) && settings?.domainStatus === "ready",
   };
 };
 
@@ -95,8 +98,8 @@ export default function EmailPerformance() {
       <s-button slot="primary-action" variant="primary" href="/app/email/campaigns/new">Create campaign</s-button>
 
       {!sendingReady && (
-        <s-banner tone="warning" heading="Email sending isn't connected yet">
-          You can build templates and campaigns now. Sending turns on once ChatFlow's email service is connected.
+        <s-banner tone="warning" heading="Email sending isn't ready yet">
+          You can build templates and campaigns now. Sending turns on once your sending domain is set up, usually within minutes.
         </s-banner>
       )}
 

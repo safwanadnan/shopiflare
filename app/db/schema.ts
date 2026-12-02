@@ -267,6 +267,12 @@ export const emailSettings = pgTable("EmailSettings", {
   smartSendingHours: integer("smartSendingHours").notNull().default(16),
   syncStatus: text("syncStatus", { enum: ["idle", "syncing", "failed"] }).notNull().default("idle"),
   syncedAt: dateTime("syncedAt"),
+  // The store's PostShiba tenant and sending subdomain (see services/email/sending-domain.server.ts).
+  tenantId: text("tenantId"),
+  domainId: text("domainId"),
+  domainName: text("domainName"),
+  domainStatus: text("domainStatus", { enum: ["provisioning", "ready", "failed"] }),
+  domainError: text("domainError"),
   updatedAt: dateTime("updatedAt").notNull().defaultNow(),
 });
 
