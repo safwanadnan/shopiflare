@@ -50,6 +50,13 @@
 .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--accent); }
 .signout { margin: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; }
 
+.sidebar-foot { display: flex; gap: 8px; padding: 8px; }
+.sidebar-foot .signout { margin: 0; color: var(--ink); text-decoration: none; }
+.channel { flex: none; padding: 0 6px; border-radius: var(--radius-sm); background: #e8f7ee; color: #12623f; font-size: 12px; line-height: 18px; font-weight: 500; }
+.notice { margin: 0 24px 12px; padding: 12px 16px; border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); }
+.notice.error { background: #fdecea; color: #b42318; }
+.meta.failed { color: #b42318; }
+
 /* Conversation */
 .thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
 .thread-head { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); }
@@ -95,3 +102,31 @@
   .composer { margin: 0 12px max(12px, env(safe-area-inset-bottom)); }
   .composer textarea { font-size: 16px; }
 }
+
+/* Settings pages (Channels) */
+.page { max-width: 720px; margin: 0 auto; padding: 24px; color: var(--ink); font: 15px/22px "Instrument Sans", system-ui, sans-serif; }
+.page *, .page *::before, .page *::after { box-sizing: border-box; }
+.page :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.page button { font: inherit; cursor: pointer; }
+.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.page-head img { height: 24px; }
+.back-link { color: var(--brand-strong); font-weight: 500; text-decoration: none; }
+.page h1 { margin: 0 0 16px; font: 600 28px/34px Sora, system-ui, sans-serif; letter-spacing: -0.01em; }
+.card { margin-bottom: 24px; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.card-head { display: flex; align-items: center; gap: 12px; }
+.card h2 { margin: 0; font: 600 20px/28px Sora, system-ui, sans-serif; }
+.lead { color: var(--muted); }
+.muted { color: var(--muted); }
+.page .notice { margin: 12px 0; }
+.numbers { margin: 16px 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.numbers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.numbers li + li { border-top: 1px solid var(--border); }
+.numbers .signout { margin: 0; }
+.connect { display: grid; gap: 16px; margin-top: 16px; }
+.connect > .send { justify-self: start; padding: 12px 16px; }
+.connect summary { cursor: pointer; font-weight: 500; }
+.fields { display: grid; gap: 12px; max-width: 420px; }
+.fields label { display: grid; gap: 4px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.fields input { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--ink); font: 15px/22px "Instrument Sans", system-ui, sans-serif; }
+.fields input:focus { border-color: var(--focus); outline: none; }
+.fields .send { justify-self: start; padding: 10px 16px; }

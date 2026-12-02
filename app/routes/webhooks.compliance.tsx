@@ -4,6 +4,7 @@ import { shopifyGdprRequests } from "../db/schema";
 import { verifyShopifyWebhook } from "../services/shopify-webhook-auth.server";
 import { deleteShopMessages } from "../services/chat.server";
 import { deleteShopInboxAccess } from "../services/inbox-auth.server";
+import { deleteShopWhatsApp } from "../services/whatsapp.server";
 
 const complianceTopics = ["customers/data_request", "customers/redact", "shop/redact"];
 
@@ -20,6 +21,7 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   if (topic === "shop/redact") {
     await deleteShopMessages(db, shop);
     await deleteShopInboxAccess(db, shop);
+    await deleteShopWhatsApp(db, shop, { contacts: true });
   }
 
   // Keep the intake independent of the Shop row, which may already be gone.

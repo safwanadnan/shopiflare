@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, max } from "drizzle-orm";
 import type { AppDb } from "../db.server";
-import { chatMessages, type ChatMessageRecord } from "../db/schema";
+import { chatContacts, chatMessages, type ChatMessageRecord } from "../db/schema";
 
 export const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MAX_BODY = 2000;
@@ -52,4 +52,20 @@ export function listConversations(db: AppDb, shop: string) {
 
 export function deleteShopMessages(db: AppDb, shop: string) {
   return db.delete(chatMessages).where(eq(chatMessages.shop, shop));
+}
+
+// Web chats have no contact row. The storefront API only serves web chats, so a WhatsApp conversation ID
+// can never be read or written through the widget.
+export async function isWebConversation(db: AppDb, shop: string, conversation: string) {
+  const contact = await db.query.chatContacts.findFirst({
+    where: and(eq(chatContacts.shop, shop), eq(chatContacts.conversation, conversation)),
+    columns: { channel: true },
+  });
+  return !contact;
+}
+
+export function listContacts(db: AppDb, shop: string, conversations: string[]) {
+  if (!conversations.length) return Promise.resolve([]);
+  return db.select().from(chatContacts)
+    .where(and(eq(chatContacts.shop, shop), inArray(chatContacts.conversation, conversations)));
 }

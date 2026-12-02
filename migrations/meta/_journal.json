@@ -29,6 +29,13 @@
       "when": 1796233747783,
       "tag": "20261202174907_inbox_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796236222177,
+      "tag": "20261202183022_whatsapp",
+      "breakpoints": true
     }
   ]
 }

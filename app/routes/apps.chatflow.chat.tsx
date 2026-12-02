@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { getDb } from "../db.server";
 import { getShopify } from "../shopify.server";
-import { isConversationId, listMessages, parseBody, sendMessage } from "../services/chat.server";
+import { isConversationId, isWebConversation, listMessages, parseBody, sendMessage } from "../services/chat.server";
 import { publishMessage, signWidgetToken } from "../services/realtime.server";
 
 // Storefront widget API, reached through the app proxy (/apps/chatflow/chat) so Shopify signs the shop.
@@ -22,8 +22,10 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const conversation = url.searchParams.get("conversation");
   if (!isConversationId(conversation)) return Response.json({ error: "Invalid conversation" }, { status: 400 });
   if (!(await env.CHAT_READ_LIMIT.limit({ key: `${shop}:${conversation}` })).success) return tooMany();
+  const db = getDb(env);
+  if (!(await isWebConversation(db, shop, conversation))) return Response.json({ error: "Invalid conversation" }, { status: 400 });
 
-  const messages = await listMessages(getDb(env), shop, conversation, Number(url.searchParams.get("after")) || 0);
+  const messages = await listMessages(db, shop, conversation, Number(url.searchParams.get("after")) || 0);
   const socket = {
     url: `${new URL(env.SHOPIFY_APP_URL).origin.replace(/^http/, "ws")}/widget/ws`,
     token: await signWidgetToken(env.SHOPIFY_API_SECRET, shop, conversation),
@@ -43,8 +45,10 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
     env.SHOP_SEND_LIMIT.limit({ key: shop }),
   ]);
   if (!perChat.success || !perShop.success) return tooMany();
+  const db = getDb(env);
+  if (!(await isWebConversation(db, shop, conversation))) return Response.json({ error: "Invalid conversation" }, { status: 400 });
 
-  const message = await sendMessage(getDb(env), shop, conversation, "visitor", body);
+  const message = await sendMessage(db, shop, conversation, "visitor", body);
   context.cloudflare.ctx.waitUntil(publishMessage(env, shop, message));
   return Response.json({ message });
 };

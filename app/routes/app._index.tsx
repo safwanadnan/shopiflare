@@ -7,7 +7,6 @@ import { getShopify } from "../shopify.server";
 const UPCOMING_CHANNELS = [
   { title: "Email automations", icon: "email", body: "Abandoned cart, order confirmation and win-back emails." },
   { title: "SMS", icon: "phone", body: "Order updates and COD confirmations by text message." },
-  { title: "WhatsApp", icon: "chat", body: "Two-way WhatsApp messaging and order notifications." },
   { title: "Robocalls", icon: "phone-out", body: "Automated voice calls to confirm cash-on-delivery orders." },
 ] as const;
 
@@ -23,10 +22,10 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
 };
 
 // Opens the tab during the click so pop-up blockers allow it, then points it at a fresh one-time sign-in link.
-async function openInbox() {
+async function openInbox(next?: "channels") {
   const tab = window.open("about:blank", "_blank");
   try {
-    const response = await fetch("/app/open-inbox", { method: "POST" });
+    const response = await fetch(`/app/open-inbox${next ? `?next=${next}` : ""}`, { method: "POST" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const { url } = (await response.json()) as { url: string };
     if (tab) tab.location.href = url;
@@ -42,7 +41,7 @@ export default function Index() {
 
   return (
     <s-page heading="ChatFlow">
-      <s-button slot="primary-action" variant="primary" onClick={openInbox}>
+      <s-button slot="primary-action" variant="primary" onClick={() => void openInbox()}>
         Open inbox
       </s-button>
 
@@ -63,7 +62,7 @@ export default function Index() {
               <s-text type="strong">2. Reply to shoppers</s-text>
               <s-text color="subdued">Your inbox opens in a new tab at inbox.usechatflow.com. New messages appear instantly.</s-text>
             </s-stack>
-            <s-button onClick={openInbox}>Open inbox</s-button>
+            <s-button onClick={() => void openInbox()}>Open inbox</s-button>
           </s-stack>
         </s-stack>
       </s-section>
@@ -105,7 +104,18 @@ export default function Index() {
                 <s-badge tone="success">Active</s-badge>
               </s-stack>
               <s-text color="subdued">Chat with shoppers in real time from your storefront.</s-text>
-              <s-link onClick={openInbox}>Open inbox</s-link>
+              <s-link onClick={() => void openInbox()}>Open inbox</s-link>
+            </s-stack>
+          </s-box>
+          <s-box padding="base" borderRadius="base" border="base">
+            <s-stack gap="small-200">
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <s-icon type="chat" />
+                <s-text type="strong">WhatsApp</s-text>
+                <s-badge tone="info">New</s-badge>
+              </s-stack>
+              <s-text color="subdued">Answer WhatsApp messages from your inbox. Connect one or more business numbers.</s-text>
+              <s-link onClick={() => void openInbox("channels")}>Connect in inbox</s-link>
             </s-stack>
           </s-box>
           {UPCOMING_CHANNELS.map(({ title, icon, body }) => (

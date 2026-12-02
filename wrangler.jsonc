@@ -46,7 +46,9 @@
     "ENVIRONMENT": "local",
     "SHOPIFY_APP_URL": "http://localhost:3000",
     "INBOX_URL": "http://localhost:3000",
-    "SHOP_CUSTOM_DOMAIN": ""
+    "SHOP_CUSTOM_DOMAIN": "",
+        "META_APP_ID": "",
+        "META_CONFIG_ID": ""
   },
   "env": {
     "development": {
@@ -80,7 +82,9 @@
         "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
         "SCOPES": "read_themes,write_app_proxy",
         "ENVIRONMENT": "development",
-        "SHOP_CUSTOM_DOMAIN": ""
+        "SHOP_CUSTOM_DOMAIN": "",
+        "META_APP_ID": "",
+        "META_CONFIG_ID": ""
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"
@@ -122,7 +126,9 @@
         "SHOPIFY_API_KEY": "1dfcf46678a6aa690f184241e19bce3c",
         "SCOPES": "read_themes,write_app_proxy",
         "ENVIRONMENT": "production",
-        "SHOP_CUSTOM_DOMAIN": ""
+        "SHOP_CUSTOM_DOMAIN": "",
+        "META_APP_ID": "",
+        "META_CONFIG_ID": ""
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"

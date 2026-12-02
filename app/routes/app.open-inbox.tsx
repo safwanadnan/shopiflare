@@ -8,5 +8,6 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   const env = context.cloudflare.env;
   const { session, sessionToken } = await getShopify(env).authenticate.admin(request);
   const token = await createHandoff(getDb(env), session.shop, sessionToken?.sub ?? null);
-  return Response.json({ url: `${env.INBOX_URL}/inbox/auth?t=${token}` }, { headers: { "Cache-Control": "no-store" } });
+  const next = new URL(request.url).searchParams.get("next") === "channels" ? "&next=channels" : "";
+  return Response.json({ url: `${env.INBOX_URL}/inbox/auth?t=${token}${next}` }, { headers: { "Cache-Control": "no-store" } });
 };

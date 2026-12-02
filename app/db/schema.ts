@@ -7,6 +7,7 @@ import {
   index,
   uniqueIndex,
   customType,
+  primaryKey,
 } from "drizzle-orm/sqlite-core";
 
 /**
@@ -203,10 +204,50 @@ export const chatMessages = sqliteTable(
     sender: text("sender", { enum: ["visitor", "agent"] }).notNull(),
     body: text("body").notNull(),
     createdAt: integer("createdAt").notNull(),
+    // Channel message ID (WhatsApp wamid). Unique per shop so webhook retries can't duplicate a message.
+    externalId: text("externalId"),
+    // Outbound delivery on external channels: sent, delivered, read or failed.
+    status: text("status"),
+    error: text("error"),
   },
   (table) => [
     index("ChatMessage_shop_conversation_id_idx").on(table.shop, table.conversation, table.id),
+    uniqueIndex("ChatMessage_shop_externalId_key").on(table.shop, table.externalId).where(sql`"externalId" IS NOT NULL`),
   ],
+);
+
+// 5b. Conversations on external channels. Web chats have no row: their ID lives only in the shopper's browser.
+export const chatContacts = sqliteTable(
+  "ChatContact",
+  {
+    shop: text("shop").notNull(),
+    conversation: text("conversation").notNull(),
+    channel: text("channel", { enum: ["whatsapp"] }).notNull(),
+    // The store's number the customer wrote to (WhatsApp phone number ID). Replies go out from it.
+    accountId: text("accountId").notNull(),
+    externalId: text("externalId").notNull(), // the customer's WhatsApp ID (their number)
+    name: text("name"),
+    lastInboundAt: integer("lastInboundAt"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.shop, table.conversation] }),
+    uniqueIndex("ChatContact_shop_channel_account_externalId_key").on(table.shop, table.channel, table.accountId, table.externalId),
+  ],
+);
+
+// 5c. WhatsApp Business numbers connected by a shop (several per shop). Access tokens are AES-GCM encrypted.
+export const whatsappAccounts = sqliteTable(
+  "WhatsAppAccount",
+  {
+    phoneNumberId: text("phoneNumberId").primaryKey(), // a number belongs to one shop at a time
+    shop: text("shop").notNull(),
+    wabaId: text("wabaId").notNull(),
+    displayPhoneNumber: text("displayPhoneNumber"),
+    verifiedName: text("verifiedName"),
+    tokenCiphertext: text("tokenCiphertext").notNull(),
+    connectedAt: integer("connectedAt").notNull(),
+  },
+  (table) => [index("WhatsAppAccount_shop_idx").on(table.shop)],
 );
 
 // 6. Standalone inbox sign-in. Tokens and session IDs are stored only as SHA-256 hashes.
@@ -265,6 +306,7 @@ export type AppSubscriptionRecord = typeof appSubscriptions.$inferSelect;
 export type InsertAppSubscriptionRecord = typeof appSubscriptions.$inferInsert;
 
 export type ChatMessageRecord = typeof chatMessages.$inferSelect;
+export type ChatContactRecord = typeof chatContacts.$inferSelect;
 
 export type ShopifyGdprRequestRecord = typeof shopifyGdprRequests.$inferSelect;
 export type InsertShopifyGdprRequestRecord = typeof shopifyGdprRequests.$inferInsert;

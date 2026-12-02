@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../db.server";
 import { shops } from "../db/schema";
 import { destroySession, getInboxIdentity, isSameOrigin } from "../services/inbox-auth.server";
-import { isConversationId, listConversations, listMessages, parseBody, sendMessage } from "../services/chat.server";
+import { isConversationId, listContacts, listConversations, listMessages, parseBody, sendMessage } from "../services/chat.server";
+import { getContact, listAccounts, replyWindowOpen, sendWhatsAppText, WhatsAppError, type WhatsAppEnv } from "../services/whatsapp.server";
 import { publishMessage } from "../services/realtime.server";
 import styles from "../styles/inbox.css?url";
 
@@ -23,12 +24,30 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
 
   const selected = url.searchParams.get("c");
   const active = isConversationId(selected) ? selected : null;
-  const [shop, conversations, messages] = await Promise.all([
+  const [shop, latest, messages] = await Promise.all([
     db.query.shops.findFirst({ where: eq(shops.shopifyDomain, identity.shop), columns: { name: true } }),
     listConversations(db, identity.shop),
     active ? listMessages(db, identity.shop, active) : Promise.resolve([]),
   ]);
-  return { signedIn: true as const, shopName: shop?.name || identity.shop, active, conversations, messages };
+  const contacts = new Map((await listContacts(db, identity.shop, latest.map((c) => c.conversation))).map((c) => [c.conversation, c]));
+  const conversations = latest.map((c) => {
+    const contact = contacts.get(c.conversation);
+    return { ...c, channel: contact?.channel ?? "web", contactName: contact?.name ?? null, phone: contact?.externalId ?? null };
+  });
+  const contact = active ? (contacts.get(active) ?? (await getContact(db, identity.shop, active))) : undefined;
+  const numbers = contact ? await listAccounts(db, identity.shop) : [];
+  const thread = active
+    ? {
+        channel: contact?.channel ?? "web",
+        contactName: contact?.name ?? null,
+        phone: contact?.externalId ?? null,
+        canReply: !contact || replyWindowOpen(contact.lastInboundAt),
+        // Which of the store's numbers the customer wrote to, when it has several.
+        via: contact ? numbers.find((n) => n.phoneNumberId === contact.accountId)?.displayPhoneNumber ?? "a disconnected number" : null,
+        manyNumbers: numbers.length > 1,
+      }
+    : null;
+  return { signedIn: true as const, shopName: shop?.name || identity.shop, active, conversations, messages, thread };
 };
 
 export const action = async ({ request, context }: ActionFunctionArgs) => {
@@ -46,12 +65,25 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   const conversation = form.get("conversation");
   const body = parseBody(form.get("body"));
   if (!isConversationId(conversation) || !body) return Response.json({ error: "Invalid message" }, { status: 400 });
-  const message = await sendMessage(db, identity.shop, conversation, "agent", body);
+  let message;
+  if (await getContact(db, identity.shop, conversation)) {
+    try {
+      message = await sendWhatsAppText(env as WhatsAppEnv, db, identity.shop, conversation, body);
+    } catch (error) {
+      if (error instanceof WhatsAppError) return { ok: false as const, error: error.message };
+      throw error;
+    }
+  } else {
+    message = await sendMessage(db, identity.shop, conversation, "agent", body);
+  }
   context.cloudflare.ctx.waitUntil(publishMessage(env, identity.shop, message));
-  return { ok: true };
+  return { ok: true as const };
 };
 
 const visitorName = (id: string) => `Visitor ${id.slice(0, 6).toUpperCase()}`;
+type Person = { conversation: string; channel: string; contactName: string | null; phone: string | null };
+const displayName = (c: Person) => (c.channel === "whatsapp" ? c.contactName || `+${c.phone}` : visitorName(c.conversation));
+const STATUS: Record<string, string> = { sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" };
 const time = (ms: number) => {
   const date = new Date(ms);
   return Date.now() - ms < 86_400_000
@@ -106,10 +138,11 @@ function SignedOut({ expired }: { expired: boolean }) {
   );
 }
 
-function InboxView({ shopName, active, conversations, messages }: Extract<ReturnType<typeof useLoaderData<typeof loader>>, { signedIn: true }>) {
+function InboxView({ shopName, active, conversations, messages, thread }: Extract<ReturnType<typeof useLoaderData<typeof loader>>, { signedIn: true }>) {
   const revalidator = useRevalidator();
   const live = useLive(() => { if (revalidator.state === "idle") void revalidator.revalidate(); });
-  const fetcher = useFetcher();
+  const fetcher = useFetcher<typeof action>();
+  const sendError = fetcher.state === "idle" && fetcher.data && "error" in fetcher.data ? fetcher.data.error : null;
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const waiting = conversations.filter((c) => c.sender === "visitor").length;
@@ -143,7 +176,8 @@ function InboxView({ shopName, active, conversations, messages }: Extract<Return
               <Link className="row" to={`?c=${c.conversation}`} aria-current={c.conversation === active ? "page" : undefined}>
                 <span className="row-top">
                   {c.sender === "visitor" && <span className="dot" role="img" aria-label="Awaiting reply" />}
-                  <span className="row-name">{visitorName(c.conversation)}</span>
+                  <span className="row-name">{displayName(c)}</span>
+                  {c.channel === "whatsapp" && <span className="channel">WhatsApp</span>}
                   <span className="row-time">{time(c.createdAt)}</span>
                 </span>
                 <p className="row-preview">{c.sender === "agent" ? "You: " : ""}{c.body}</p>
@@ -151,9 +185,12 @@ function InboxView({ shopName, active, conversations, messages }: Extract<Return
             </li>
           ))}
         </ul>
-        <Form method="post">
-          <button className="signout" name="intent" value="sign-out">Sign out</button>
-        </Form>
+        <div className="sidebar-foot">
+          <Link className="signout" to="/inbox/channels">Channels</Link>
+          <Form method="post">
+            <button className="signout" name="intent" value="sign-out">Sign out</button>
+          </Form>
+        </div>
       </aside>
 
       <main className="thread">
@@ -166,17 +203,30 @@ function InboxView({ shopName, active, conversations, messages }: Extract<Return
           <>
             <header className="thread-head">
               <Link className="back" to=".">Back</Link>
-              <h1>{visitorName(active)}</h1>
+              <h1>{thread && displayName({ conversation: active, ...thread })}</h1>
+              {thread?.channel === "whatsapp" && (
+                <span className="channel">WhatsApp · +{thread.phone}{thread.manyNumbers ? ` · to ${thread.via}` : ""}</span>
+              )}
             </header>
             <div className="messages" role="log" aria-live="polite">
               {messages.map((m) => (
                 <div key={m.id} className={`msg ${m.sender}`}>
                   <div className="bubble">{m.body}</div>
-                  <div className="meta">{m.sender === "agent" ? "You" : "Visitor"} · {time(m.createdAt)}</div>
+                  <div className={`meta${m.status === "failed" ? " failed" : ""}`}>
+                    {m.sender === "agent" ? "You" : thread?.channel === "whatsapp" ? "Customer" : "Visitor"} · {time(m.createdAt)}
+                    {m.sender === "agent" && m.status ? ` · ${STATUS[m.status] ?? m.status}` : ""}
+                    {m.status === "failed" && m.error ? ` (${m.error})` : ""}
+                  </div>
                 </div>
               ))}
               <div ref={end} />
             </div>
+            {sendError && <p className="notice error" role="alert">{sendError}</p>}
+            {thread && !thread.canReply ? (
+              <p className="notice">
+                WhatsApp only allows replies within 24 hours of the customer's last message. You can reply again once they message you.
+              </p>
+            ) : (
             <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
               <textarea
                 aria-label="Reply"
@@ -191,6 +241,7 @@ function InboxView({ shopName, active, conversations, messages }: Extract<Return
               />
               <button className="send" type="submit" disabled={!draft.trim()}>Send</button>
             </form>
+            )}
           </>
         )}
       </main>

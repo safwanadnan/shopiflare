@@ -26,7 +26,9 @@ async function readiness(env: Env) {
       env.DB.prepare("SELECT id FROM Shop LIMIT 0"),
       env.DB.prepare("SELECT id FROM AppSubscription LIMIT 0"),
       env.DB.prepare("SELECT id FROM ShopifyGdprRequest LIMIT 0"),
-      env.DB.prepare("SELECT id FROM ChatMessage LIMIT 0"),
+      env.DB.prepare("SELECT id, externalId, status, error FROM ChatMessage LIMIT 0"),
+      env.DB.prepare("SELECT accountId FROM ChatContact LIMIT 0"),
+      env.DB.prepare("SELECT phoneNumberId FROM WhatsAppAccount LIMIT 0"),
       env.DB.prepare("SELECT tokenHash FROM InboxAuthToken LIMIT 0"),
       env.DB.prepare("SELECT idHash FROM InboxSession LIMIT 0"),
     ]);
