@@ -2,28 +2,9 @@
 // Stored as one app-data metafield on the app installation, which the theme embed reads in Liquid
 // (app.metafields.chatflow.settings), so the widget gets them with no extra request or scope.
 
-export const DAYS = [
-  ["mon", "Monday"],
-  ["tue", "Tuesday"],
-  ["wed", "Wednesday"],
-  ["thu", "Thursday"],
-  ["fri", "Friday"],
-  ["sat", "Saturday"],
-  ["sun", "Sunday"],
-] as const;
-export type DayKey = (typeof DAYS)[number][0];
-export type DayHours = { open: boolean; start: string; end: string };
-export type LiveChatSettings = {
-  hoursEnabled: boolean;
-  timezone: string;
-  days: Record<DayKey, DayHours>;
-  awayMessage: string;
-};
+import { DAYS, MAX_AWAY, TIMES, type DayHours, type LiveChatSettings } from "./business-hours";
 
-export const MAX_AWAY = 500;
 const TIME = /^([01]\d|2[0-3]):(00|30)$/;
-// Half-hour steps; "24:00" closes at midnight.
-export const TIMES = [...Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`), "24:00"];
 
 export function defaultSettings(timezone = "UTC"): LiveChatSettings {
   const day = (open: boolean): DayHours => ({ open, start: "10:00", end: "19:00" });

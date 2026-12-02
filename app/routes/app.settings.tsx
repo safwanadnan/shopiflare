@@ -3,7 +3,8 @@ import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "re
 import { useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getShopify } from "../shopify.server";
-import { DAYS, MAX_AWAY, TIMES, loadSettings, parseSettingsForm, saveSettings } from "../services/business-hours.server";
+import { DAYS, MAX_AWAY, TIMES } from "../services/business-hours";
+import { loadSettings, parseSettingsForm, saveSettings } from "../services/business-hours.server";
 
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const env = context.cloudflare.env;

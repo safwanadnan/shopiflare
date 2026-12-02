@@ -9,7 +9,8 @@ test("live chat settings are validated before they reach the storefront", async 
   const cacheDir = mkdtempSync(join(tmpdir(), "chatflow-settings-test-"));
   const server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, ws: false } });
   try {
-    const { DAYS, parseSettingsForm } = await server.ssrLoadModule("/app/services/business-hours.server.ts");
+    const { parseSettingsForm } = await server.ssrLoadModule("/app/services/business-hours.server.ts");
+    const { DAYS } = await server.ssrLoadModule("/app/services/business-hours.ts");
     const form = (overrides = {}) => {
       const data = new FormData();
       data.set("hoursEnabled", "on");
