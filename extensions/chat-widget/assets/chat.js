@@ -4,20 +4,38 @@
   root.dataset.ready = "1";
 
   const cfg = root.dataset;
-  const OPEN_POLL_MS = 3000;
-  const IDLE_POLL_MS = 20000; // still poll while closed so the unread badge works
+  // Polling is the fallback; while the live socket is up we only check in occasionally.
+  const POLL_MS = { open: 3000, closed: 20000, live: 30000 };
   const KEY = "chatflow:conversation";
-  // Lucide close icon (ISC), per the brand kit: 24px, 1.75px stroke, rounded caps and joins.
+  const LIST_KEY = "chatflow:conversations";
+  const MAX_SAVED = 20;
+  // Lucide icons (ISC), per the brand kit: 24px, 1.75px stroke, rounded caps and joins.
   const CLOSE = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
+  const HISTORY = '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>';
   const svg = (inner, cls = "") =>
     `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   // ChatFlow mark from brand-kit/logo/chatflow-mark-white.svg, drawn in the launcher's icon color.
   const MARK = '<svg class="cf-icon-open" viewBox="0 0 744 737" fill="currentColor" aria-hidden="true"><path transform="translate(-228 -231)" d="M548.5 231.0L834.5 231.0A18 18 0 0 1 847.3 261.7L544.3 564.7A18 18 0 0 1 531.5 570.0L245.5 570.0A18 18 0 0 1 232.7 539.3L535.7 236.3A18 18 0 0 1 548.5 231.0ZM443.3 937.5C479.4 648.3 650.9 469.6 942.3 441.3A28 28 0 0 1 972.0 468.8L972.0 612.9A28 28 0 0 1 947.2 641.3C776.3 667.5 665.4 763.8 647.9 941.3A28 28 0 0 1 619.2 968.0L470.6 968.0A28 28 0 0 1 443.3 937.5Z"/></svg>';
 
+  // Conversations live on this device only: the random conversation ID is the key to its messages.
+  const isId = (v) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+  const loadSaved = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem(LIST_KEY) || "[]");
+      return Array.isArray(list) ? list.filter((c) => isId(c?.id)) : [];
+    } catch {
+      return [];
+    }
+  };
+  let saved = loadSaved();
   let conversation = localStorage.getItem(KEY);
-  if (!conversation) {
+  if (!isId(conversation)) {
     conversation = crypto.randomUUID();
     localStorage.setItem(KEY, conversation);
+  }
+  function remember(id, preview, at) {
+    saved = [{ id, preview: String(preview).slice(0, 120), at }, ...saved.filter((c) => c.id !== id)].slice(0, MAX_SAVED);
+    localStorage.setItem(LIST_KEY, JSON.stringify(saved));
   }
 
   root.innerHTML = `
@@ -25,8 +43,14 @@
       <header class="cf-header">
         <img class="cf-avatar" alt="" hidden>
         <div class="cf-heading"><p class="cf-title"></p><p class="cf-subtitle"></p></div>
+        <button type="button" class="cf-close cf-history-toggle" aria-label="Your conversations" aria-pressed="false">${svg(HISTORY)}</button>
         <button type="button" class="cf-close" aria-label="Close chat">${svg(CLOSE)}</button>
       </header>
+      <div class="cf-history" hidden>
+        <p class="cf-history-title">Your conversations</p>
+        <ul class="cf-history-list"></ul>
+        <button type="button" class="cf-send cf-new">Start a new conversation</button>
+      </div>
       <div class="cf-log" role="log" aria-live="polite"></div>
       <form class="cf-form">
         <textarea class="cf-input" name="body" rows="1" maxlength="2000" required></textarea>
@@ -84,10 +108,13 @@
 
   const showTimes = cfg.showTimestamps === "true";
   const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const history = $(".cf-history");
+  const historyToggle = $(".cf-history-toggle");
   let after = 0;
   let unreadCount = 0;
   let timer = 0;
   let greeted = false;
+  let socket = null;
 
   function add(sender, body, ts) {
     const el = document.createElement("div");
@@ -131,39 +158,118 @@
     } catch {}
   }
 
+  function receive(messages, first = false) {
+    let replies = 0;
+    for (const m of messages) {
+      if (m.conversation !== conversation || m.id <= after) continue;
+      // own messages are already shown optimistically: claim that element instead of adding a copy
+      const mine =
+        m.sender === "visitor" &&
+        (log.querySelector(`[data-id="${m.id}"]`) ||
+          [...log.querySelectorAll(".cf-visitor:not([data-id])")].find((x) => x.firstChild.textContent === m.body));
+      if (mine) mine.dataset.id = m.id;
+      else add(m.sender, m.body, m.createdAt);
+      if (m.sender === "agent") replies++;
+      after = m.id;
+      remember(conversation, m.body, m.createdAt);
+    }
+    if (!first && replies) {
+      if (panel.hidden) setUnread(unreadCount + replies);
+      ding();
+    }
+  }
+
+  // Replies arrive instantly over a socket to our server. The pass comes from the proxied GET, which
+  // Shopify signs, and only lets this device hear this conversation. Polling covers any socket failure.
+  function connect(pass) {
+    if (!pass || !("WebSocket" in window) || (socket && socket.conversation === conversation)) return;
+    if (panel.hidden && after === 0) return; // no conversation yet: don't hold a socket for every page view
+    socket?.close();
+    const ws = new WebSocket(`${pass.url}?token=${encodeURIComponent(pass.token)}`);
+    ws.conversation = conversation;
+    socket = ws;
+    const keepalive = setInterval(() => ws.readyState === 1 && ws.send("ping"), 30000);
+    ws.onmessage = (event) => {
+      if (event.data === "pong") return;
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "message") receive([data.message]);
+      } catch {}
+    };
+    ws.onclose = () => {
+      clearInterval(keepalive);
+      if (socket === ws) socket = null;
+      schedule();
+    };
+    ws.onopen = schedule;
+  }
+
   async function poll() {
     try {
       const res = await fetch(`${cfg.endpoint}?conversation=${conversation}&after=${after}`);
       if (!res.ok) return;
-      const { messages } = await res.json();
-      const first = after === 0;
-      let replies = 0;
-      for (const m of messages) {
-        // own messages are already shown optimistically: claim that element instead of adding a copy
-        const mine =
-          m.sender === "visitor" &&
-          (log.querySelector(`[data-id="${m.id}"]`) ||
-            [...log.querySelectorAll(".cf-visitor:not([data-id])")].find((x) => x.firstChild.textContent === m.body));
-        if (mine) mine.dataset.id = m.id;
-        else add(m.sender, m.body, m.createdAt);
-        if (m.sender === "agent") replies++;
-        after = m.id;
-      }
-      if (!first && replies) {
-        if (panel.hidden) setUnread(unreadCount + replies);
-        ding();
-      }
+      const { messages, socket: pass } = await res.json();
+      receive(messages, after === 0);
+      connect(pass);
     } catch {}
   }
 
+  const live = () => socket?.readyState === 1 && socket.conversation === conversation;
   function schedule() {
     clearTimeout(timer);
-    const hasHistory = after > 0;
-    if (panel.hidden && !hasHistory) return; // no conversation yet, nothing to wait for
+    if (panel.hidden && after === 0) return; // no conversation yet, nothing to wait for
     timer = setTimeout(async () => {
       if (!document.hidden) await poll();
       schedule();
-    }, panel.hidden ? IDLE_POLL_MS : OPEN_POLL_MS);
+    }, live() ? POLL_MS.live : panel.hidden ? POLL_MS.closed : POLL_MS.open);
+  }
+
+  function showHistory(show) {
+    history.hidden = !show;
+    log.hidden = form.hidden = show;
+    historyToggle.setAttribute("aria-pressed", String(show));
+    if (!show) return;
+    const list = $(".cf-history-list");
+    list.replaceChildren();
+    if (!saved.length) {
+      const empty = document.createElement("li");
+      empty.className = "cf-history-empty";
+      empty.textContent = "No past conversations on this device yet.";
+      list.append(empty);
+    }
+    for (const c of saved) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "cf-history-item";
+      if (c.id === conversation) button.setAttribute("aria-current", "true");
+      const preview = document.createElement("span");
+      preview.className = "cf-history-preview";
+      preview.textContent = c.preview; // untrusted text
+      const when = document.createElement("span");
+      when.className = "cf-history-time";
+      when.textContent = c.at ? new Date(c.at).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
+      button.append(preview, when);
+      button.addEventListener("click", () => openConversation(c.id));
+      item.append(button);
+      list.append(item);
+    }
+  }
+
+  function openConversation(id) {
+    if (id !== conversation) {
+      conversation = id;
+      localStorage.setItem(KEY, id);
+      socket?.close();
+      socket = null;
+      after = 0;
+      greeted = false;
+      log.replaceChildren();
+      greet();
+      void poll();
+    }
+    showHistory(false);
+    schedule();
   }
 
   function toggle(open) {
@@ -184,6 +290,8 @@
   }
 
   launcher.addEventListener("click", () => toggle(panel.hidden));
+  historyToggle.addEventListener("click", () => showHistory(history.hidden));
+  $(".cf-new").addEventListener("click", () => openConversation(crypto.randomUUID()));
   $(".cf-close").addEventListener("click", () => toggle(false));
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !panel.hidden) toggle(false);
@@ -217,11 +325,16 @@
     el.classList.remove("cf-pending");
     if (!res?.ok) {
       el.classList.add("cf-failed");
-      el.querySelector(".cf-meta").textContent = "Message not sent. Check your connection and try again.";
+      el.querySelector(".cf-meta").textContent =
+        res?.status === 429
+          ? "You're sending messages quickly. Wait a moment and try again."
+          : "Message not sent. Check your connection and try again.";
       return;
     }
     const { message } = await res.json();
     el.dataset.id = message.id;
+    remember(conversation, body, message.createdAt);
+    void poll(); // picks up the socket pass on a brand-new conversation
     schedule();
   });
 
