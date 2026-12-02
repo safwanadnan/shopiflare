@@ -38,12 +38,16 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   return { ok: true as const };
 };
 
+// Judge.me-style settings menu. One form: hidden groups still submit their fields.
+const TABS = [["rules", "Sending rules", "settings"], ["sender", "Sender & tracking", "email"], ["brand", "Brand and styling", "paint-brush-flat"]] as const;
+
 const value = (e: Event | React.SyntheticEvent) => (e.currentTarget as unknown as { value: string }).value;
 
 export default function EmailSettingsPage() {
   const { settings, sendingReady, fromPreview } = useLoaderData<typeof loader>();
   const fetcher = useFetcher<typeof action>();
   const [brand, setBrand] = useState<Brand>(settings.brand);
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("rules");
   const set = (key: keyof Brand) => (e: Event | React.SyntheticEvent) => setBrand((b) => ({ ...b, [key]: key === "buttonRadius" ? Number(value(e)) || 0 : value(e) }));
   const sample = STARTERS[0];
   const preview = useMemo(() => renderEmail({ blocks: sample.blocks, brand, previewText: "", shopName: settings.shopName, shopAddress: settings.shopAddress, appUrl: "", mode: "preview" }).html,
@@ -56,10 +60,21 @@ export default function EmailSettingsPage() {
   }, [fetcher.state, fetcher.data]);
 
   return (
-    <s-page heading="Email settings">
+    <s-page heading="Settings">
       <fetcher.Form method="post">
         <input type="hidden" name="brand" value={JSON.stringify(brand)} />
+        <s-grid gridTemplateColumns="220px 1fr" gap="base" alignItems="start">
+        <s-box padding="small-200" border="base" borderRadius="base" background="base">
+          <s-stack gap="small-100">
+            {TABS.map(([key, label, icon]) => (
+              <s-clickable key={key} onClick={() => setTab(key)} padding="small-200" borderRadius="base" background={tab === key ? "subdued" : "transparent"} accessibilityLabel={label}>
+                <s-stack direction="inline" gap="small-200" alignItems="center"><s-icon type={icon} /><s-text type={tab === key ? "strong" : "generic"}>{label}</s-text></s-stack>
+              </s-clickable>
+            ))}
+          </s-stack>
+        </s-box>
         <s-stack gap="base">
+          <div hidden={tab !== "sender"}>
           <s-section heading="Sender">
             <s-stack gap="base">
               <s-text-field name="fromName" label="Sender name" defaultValue={settings.fromName} maxLength={80} details="Shown as the sender in your customers' inboxes." />
@@ -77,15 +92,21 @@ export default function EmailSettingsPage() {
               )}
             </s-stack>
           </s-section>
+          </div>
 
+          <div hidden={tab !== "rules"}>
           <s-section heading="Sending rules">
             <s-stack gap="base">
-              <s-switch name="smartSending" value="on" label="Smart Sending" details="Skip customers who received a marketing email recently." defaultChecked={settings.smartSending} />
+              {/* React 18 sets custom-element props as attributes; s-switch reads only `checked`, and any value means on. */}
+              <s-switch name="smartSending" value="on" label="Smart Sending" details="Skip customers who received a marketing email recently."
+                {...(settings.smartSending ? { checked: true } : {})} />
               <s-number-field name="smartSendingHours" label="Smart Sending window" suffix="hours" min={1} max={168} defaultValue={String(settings.smartSendingHours)}
                 details="Minimum hours between marketing emails to the same customer." />
             </s-stack>
           </s-section>
+          </div>
 
+          <div hidden={tab !== "brand"}>
           <s-section heading="Brand and styling">
             <s-grid gridTemplateColumns="minmax(260px, 1fr) 1.4fr" gap="base">
               <s-stack gap="base">
@@ -102,11 +123,13 @@ export default function EmailSettingsPage() {
               <EmailPreview html={preview} height={560} />
             </s-grid>
           </s-section>
+          </div>
 
           <s-stack direction="inline" justifyContent="end">
             <s-button type="submit" variant="primary" {...(fetcher.state !== "idle" ? { loading: true } : {})}>Save</s-button>
           </s-stack>
         </s-stack>
+        </s-grid>
       </fetcher.Form>
     </s-page>
   );

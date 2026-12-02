@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { Outlet, useLoaderData, useRouteError } from "react-router";
+import { Outlet, useLoaderData, useLocation, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { eq } from "drizzle-orm";
@@ -45,19 +45,27 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   return { apiKey: env.SHOPIFY_API_KEY || "" };
 };
 
+// The left nav follows the sub-app you're in. Email mirrors Judge.me Email's menu.
+const NAV: { prefix: RegExp; links: [string, string][] }[] = [
+  {
+    prefix: /^\/app\/email(\/|$)/,
+    links: [["/app/email", "Email performance"], ["/app/email/subscribers", "Subscribers"], ["/app/email/campaigns", "Campaigns"], ["/app/email/popups", "Popups"],
+      ["/app/email/flows", "Flows"], ["/app/email/templates", "Templates"], ["/app/email/settings", "Settings"]],
+  },
+  { prefix: /^\/app\/(live-chat|settings)(\/|$)/, links: [["/app/live-chat", "Live chat"], ["/app/settings", "Settings"]] },
+  { prefix: /^/, links: [["/app/live-chat", "Live chat"], ["/app/email", "Email"]] },
+];
+
 export default function App() {
   const { apiKey } = useLoaderData<typeof loader>();
+  const { pathname } = useLocation();
+  const links = NAV.find((n) => n.prefix.test(pathname))!.links;
 
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         <a href="/app" rel="home">Home</a>
-        <s-link href="/app/settings">Live chat settings</s-link>
-        <s-link href="/app/email">Email performance</s-link>
-        <s-link href="/app/email/subscribers">Subscribers</s-link>
-        <s-link href="/app/email/campaigns">Campaigns</s-link>
-        <s-link href="/app/email/templates">Templates</s-link>
-        <s-link href="/app/email/settings">Email settings</s-link>
+        {links.map(([href, label]) => <s-link key={href} href={href}>{label}</s-link>)}
       </s-app-nav>
       <Outlet />
     </AppProvider>

@@ -79,6 +79,18 @@ export default function Subscribers() {
         <s-button type="submit" variant="primary" {...(syncStatus === "syncing" || fetcher.state !== "idle" ? { loading: true } : {})}>Sync from Shopify</s-button>
       </fetcher.Form>
 
+      <s-grid gridTemplateColumns="220px 1fr" gap="base" alignItems="start">
+        <s-box padding="small-200" border="base" borderRadius="base" background="base">
+          <s-stack gap="small-100">
+            <s-box padding="small-200" borderRadius="base" background="subdued">
+              <s-stack direction="inline" gap="small-200" alignItems="center"><s-icon type="person" /><s-text type="strong">Subscribers</s-text></s-stack>
+            </s-box>
+            <s-box padding="small-200">
+              <s-stack direction="inline" gap="small-200" alignItems="center"><s-icon type="filter" /><s-text color="subdued">Segments</s-text><s-badge>Soon</s-badge></s-stack>
+            </s-box>
+          </s-stack>
+        </s-box>
+        <s-stack gap="base">
       <s-paragraph>
         Subscribers are your Shopify customers. To add, edit or tag them, manage them in Shopify. Changes sync here automatically.
         {syncedAt ? ` Last full sync ${new Date(syncedAt).toLocaleString()}.` : ""}
@@ -147,6 +159,8 @@ export default function Subscribers() {
         </s-table>
         <s-box padding="base"><s-text color="subdued">{total.toLocaleString()} {total === 1 ? "customer" : "customers"}</s-text></s-box>
       </s-section>
+        </s-stack>
+      </s-grid>
     </s-page>
   );
 }
