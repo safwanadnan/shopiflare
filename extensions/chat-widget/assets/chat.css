@@ -278,8 +278,16 @@
     height: 100dvh;
     border-radius: 0;
     border: 0;
+    animation: none;
   }
   #chatflow.cf-open .cf-launcher { display: none; }
+  /* Keep the header and composer clear of the notch and the home indicator. */
+  #chatflow .cf-header { padding-top: max(16px, env(safe-area-inset-top)); }
+  #chatflow.cf-open .cf-panel { padding-bottom: env(safe-area-inset-bottom); }
+  /* iOS zooms the page when a focused field's text is under 16px. */
+  #chatflow .cf-input { font-size: 16px; }
+  /* Stop the store page scrolling behind the full-screen chat. */
+  html.cf-chat-open, html.cf-chat-open body { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   #chatflow .cf-panel { animation: none; }

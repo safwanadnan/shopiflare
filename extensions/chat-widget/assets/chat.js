@@ -169,12 +169,14 @@
   function toggle(open) {
     panel.hidden = !open;
     root.classList.toggle("cf-open", open);
+    document.documentElement.classList.toggle("cf-chat-open", open);
     launcher.setAttribute("aria-expanded", String(open));
     if (open) {
       greet();
       setUnread(0);
       void poll();
-      input.focus();
+      // On touch screens, focusing would pop the keyboard over the messages.
+      if (!matchMedia("(pointer: coarse)").matches) input.focus();
     } else {
       launcher.focus();
     }
