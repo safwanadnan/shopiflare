@@ -1,0 +1,37 @@
+# Email activity reported to Shopify Analytics (FROM app_events). See app/services/email/app-events.server.ts.
+[[extensions]]
+type = "analytics_app_events"
+handle = "app-events"
+uid = "0ce77099-566d-5a01-f20f-276058f022b57444afe6"
+
+[[extensions.events]]
+name = "shopify.marketing.email_sent"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_delivered"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_opened"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_clicked"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_bounced"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_unsubscribed"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.email_marked_spam"
+kind = "standard"
+
+[[extensions.events]]
+name = "shopify.marketing.conversion_attributed"
+kind = "standard"
