@@ -53,6 +53,11 @@ export default function App() {
       <s-app-nav>
         <a href="/app" rel="home">Home</a>
         <s-link href="/app/settings">Live chat settings</s-link>
+        <s-link href="/app/email">Email performance</s-link>
+        <s-link href="/app/email/subscribers">Subscribers</s-link>
+        <s-link href="/app/email/campaigns">Campaigns</s-link>
+        <s-link href="/app/email/templates">Templates</s-link>
+        <s-link href="/app/email/settings">Email settings</s-link>
       </s-app-nav>
       <Outlet />
     </AppProvider>
