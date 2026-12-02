@@ -78,6 +78,8 @@ test("the SDK coordinates exchange, refresh and reinstall through the same shop 
     const mockFetch = async (input, init) => {
       const url = new URL(input);
       if (url.pathname === "/admin/oauth/access_token") {
+        // Workers reject redirect: "error" unless a compatibility flag is set.
+        assert.equal(init.redirect, "manual");
         const { grant_type, refresh_token } = JSON.parse(init.body);
         grants.push(grant_type);
         const sequence = grants.length;
