@@ -7,13 +7,7 @@
   const OPEN_POLL_MS = 3000;
   const IDLE_POLL_MS = 20000; // still poll while closed so the unread badge works
   const KEY = "chatflow:conversation";
-  // Lucide line icons (ISC), per the brand kit: 24px, 1.75px stroke, rounded caps and joins.
-  const ICONS = {
-    chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
-    help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-    headset: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
-    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-  };
+  // Lucide close icon (ISC), per the brand kit: 24px, 1.75px stroke, rounded caps and joins.
   const CLOSE = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
   const svg = (inner, cls = "") =>
     `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -41,7 +35,7 @@
       <div class="cf-footer"></div>
     </section>
     <button type="button" class="cf-launcher" aria-expanded="false">
-      ${ICONS[cfg.launcherIcon] ? svg(ICONS[cfg.launcherIcon], "cf-icon-open") : MARK}${svg(CLOSE, "cf-icon-close")}
+      ${cfg.launcherImage ? '<img class="cf-icon-open" alt="">' : MARK}${svg(CLOSE, "cf-icon-close")}
       <span class="cf-launcher-label"></span>
       <span class="cf-unread" hidden></span>
     </button>`;
@@ -54,6 +48,7 @@
   const send = $(".cf-send");
   const launcher = $(".cf-launcher");
   const unread = $(".cf-unread");
+  if (cfg.launcherImage) launcher.querySelector("img").src = cfg.launcherImage;
 
   // all merchant text goes through textContent / attributes, never innerHTML
   panel.setAttribute("aria-label", cfg.title || "Chat");

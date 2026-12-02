@@ -91,7 +91,7 @@
 #chatflow.cf-shape-pill .cf-launcher-label { display: inline; }
 #chatflow.cf-shadow .cf-launcher { box-shadow: var(--cf-shadow-launcher); }
 #chatflow .cf-launcher:hover { transform: translateY(-2px); }
-#chatflow .cf-launcher svg { width: calc(var(--cf-size) * 0.43); height: calc(var(--cf-size) * 0.43); flex: none; }
+#chatflow .cf-launcher svg, #chatflow .cf-launcher img { width: calc(var(--cf-size) * 0.43); height: calc(var(--cf-size) * 0.43); flex: none; object-fit: contain; }
 #chatflow .cf-launcher .cf-icon-close { display: none; }
 #chatflow.cf-open .cf-launcher .cf-icon-open { display: none; }
 #chatflow.cf-open .cf-launcher .cf-icon-close { display: block; }

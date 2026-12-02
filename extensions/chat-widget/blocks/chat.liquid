@@ -17,9 +17,9 @@
     data-placeholder="{{ s.placeholder | escape }}"
     data-send-label="{{ s.send_label | escape }}"
     data-launcher-label="{{ s.launcher_label | escape }}"
-    data-launcher-icon="{{ s.icon }}"
+    data-launcher-image="{% if s.custom_icon != blank %}{{ s.custom_icon | image_url: width: 96 }}{% endif %}"
     data-privacy="{{ s.privacy_note | escape }}"
-    data-avatar="{% if s.avatar != blank %}{{ s.avatar | image_url: width: 96 }}{% endif %}"
+    data-avatar="{% if s.avatar != blank %}{{ s.avatar | image_url: width: 96 }}{% else %}{{ 'chatflow-avatar.svg' | asset_url }}{% endif %}"
     data-branding="{% if s.show_branding %}{{ 'chatflow-wordmark.svg' | asset_url }}{% endif %}"
     data-auto-open="{{ s.auto_open_seconds }}"
     data-show-timestamps="{{ s.show_timestamps }}"
@@ -76,19 +76,7 @@
       ],
       "default": "circle"
     },
-    {
-      "type": "select",
-      "id": "icon",
-      "label": "Icon",
-      "options": [
-        { "value": "chatflow", "label": "ChatFlow mark" },
-        { "value": "chat", "label": "Chat bubble" },
-        { "value": "help", "label": "Question mark" },
-        { "value": "headset", "label": "Headset" },
-        { "value": "message", "label": "Message" }
-      ],
-      "default": "chatflow"
-    },
+    { "type": "image_picker", "id": "custom_icon", "label": "Custom icon", "info": "Replaces the ChatFlow mark. Use a square PNG or SVG with a transparent background." },
     { "type": "text", "id": "launcher_label", "label": "Label", "default": "Chat with us", "info": "Shown on the pill style, and read by screen readers on every style." },
     { "type": "range", "id": "launcher_size", "label": "Size", "min": 40, "max": 80, "step": 2, "unit": "px", "default": 56 },
     { "type": "range", "id": "side_spacing", "label": "Side spacing", "min": 0, "max": 100, "step": 2, "unit": "px", "default": 24 },
@@ -99,8 +87,8 @@
     { "type": "header", "content": "Chat window" },
     { "type": "text", "id": "title", "label": "Title", "default": "Chat with us" },
     { "type": "text", "id": "subtitle", "label": "Subtitle", "default": "We typically reply in a few minutes" },
-    { "type": "image_picker", "id": "avatar", "label": "Avatar or logo" },
-    { "type": "textarea", "id": "welcome_message", "label": "Welcome message", "default": "Assalam o Alaikum. How can we help you today?" },
+    { "type": "image_picker", "id": "avatar", "label": "Avatar or logo", "info": "Shown in the chat header. Defaults to the ChatFlow logo." },
+    { "type": "textarea", "id": "welcome_message", "label": "Welcome message", "default": "Hey, how can we help you today?" },
     { "type": "text", "id": "placeholder", "label": "Input placeholder", "default": "Type your message…" },
     { "type": "text", "id": "send_label", "label": "Send button label", "default": "Send" },
     { "type": "text", "id": "privacy_note", "label": "Footer note", "info": "Optional, for example a link-free privacy notice." },
