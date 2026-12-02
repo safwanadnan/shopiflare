@@ -1,0 +1,182 @@
+#chatflow {
+  --cf-gap: 12px;
+  position: fixed;
+  bottom: var(--cf-offset-y);
+  z-index: 2147483000;
+  font-family: var(--cf-font, inherit);
+  font-size: var(--cf-font-size);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+#chatflow *, #chatflow *::before, #chatflow *::after { box-sizing: border-box; }
+#chatflow.cf-pos-right { right: var(--cf-offset-x); }
+#chatflow.cf-pos-left { left: var(--cf-offset-x); }
+#chatflow button { font: inherit; cursor: pointer; }
+#chatflow :focus-visible { outline: 2px solid var(--cf-accent); outline-offset: 2px; }
+
+/* Launcher */
+#chatflow .cf-launcher {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--cf-size);
+  min-width: var(--cf-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cf-accent);
+  color: var(--cf-launcher-fg);
+  font-weight: 600;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+#chatflow.cf-shape-rounded .cf-launcher { border-radius: calc(var(--cf-size) * .3); }
+#chatflow.cf-shape-pill .cf-launcher { border-radius: 999px; padding: 0 calc(var(--cf-size) * .4); }
+#chatflow .cf-launcher-label { display: none; white-space: nowrap; }
+#chatflow.cf-shape-pill .cf-launcher-label { display: inline; }
+#chatflow.cf-shadow .cf-launcher { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+#chatflow .cf-launcher:hover { transform: translateY(-2px); }
+#chatflow .cf-launcher svg { width: calc(var(--cf-size) * .45); height: calc(var(--cf-size) * .45); flex: none; }
+#chatflow .cf-launcher .cf-icon-close { display: none; }
+#chatflow.cf-open .cf-launcher .cf-icon-open { display: none; }
+#chatflow.cf-open .cf-launcher .cf-icon-close { display: block; }
+#chatflow.cf-open.cf-shape-pill .cf-launcher-label { display: none; }
+#chatflow.cf-open.cf-shape-pill .cf-launcher { padding: 0; border-radius: 50%; }
+#chatflow .cf-unread {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #e22120;
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  border: 2px solid #fff;
+}
+#chatflow .cf-unread[hidden] { display: none; }
+
+/* Panel */
+#chatflow .cf-panel {
+  position: absolute;
+  bottom: calc(var(--cf-size) + var(--cf-gap));
+  width: min(var(--cf-width), calc(100vw - 2 * var(--cf-offset-x)));
+  height: min(var(--cf-height), calc(100dvh - var(--cf-size) - var(--cf-offset-y) - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--cf-panel-bg);
+  color: var(--cf-panel-fg);
+  border-radius: var(--cf-radius);
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, .08);
+  transform-origin: bottom right;
+  animation: cf-in .2s ease-out;
+}
+#chatflow.cf-pos-right .cf-panel { right: 0; }
+#chatflow.cf-pos-left .cf-panel { left: 0; transform-origin: bottom left; }
+#chatflow.cf-shadow .cf-panel { box-shadow: 0 12px 40px rgba(0, 0, 0, .18); }
+#chatflow .cf-panel[hidden] { display: none; }
+@keyframes cf-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+
+#chatflow .cf-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--cf-header-bg);
+  color: var(--cf-header-fg);
+}
+#chatflow .cf-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: rgba(255, 255, 255, .15); }
+#chatflow .cf-avatar[hidden] { display: none; }
+#chatflow .cf-heading { flex: 1; min-width: 0; }
+#chatflow .cf-title { margin: 0; font-size: 1.1em; font-weight: 600; }
+#chatflow .cf-subtitle { margin: 2px 0 0; font-size: .86em; opacity: .8; }
+#chatflow .cf-subtitle:empty { display: none; }
+#chatflow .cf-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+#chatflow .cf-close:hover { background: rgba(255, 255, 255, .15); }
+#chatflow .cf-close svg { width: 18px; height: 18px; }
+
+#chatflow .cf-log {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#chatflow .cf-msg { display: flex; flex-direction: column; max-width: 82%; align-self: flex-start; }
+#chatflow .cf-msg.cf-visitor { align-self: flex-end; align-items: flex-end; }
+#chatflow .cf-bubble {
+  padding: 9px 13px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--cf-agent-bg);
+  color: var(--cf-agent-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#chatflow .cf-visitor .cf-bubble { border-radius: 16px 16px 4px 16px; background: var(--cf-visitor-bg); color: var(--cf-visitor-fg); }
+#chatflow .cf-pending .cf-bubble { opacity: .6; }
+#chatflow .cf-failed .cf-bubble { outline: 1px solid #e22120; }
+#chatflow .cf-meta { margin: 3px 4px 4px; font-size: .78em; opacity: .55; }
+#chatflow .cf-meta:empty { display: none; }
+
+#chatflow .cf-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border-top: 1px solid rgba(0, 0, 0, .08);
+}
+#chatflow .cf-input {
+  flex: 1;
+  max-height: 120px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  outline: none;
+}
+#chatflow .cf-input::placeholder { color: inherit; opacity: .5; }
+#chatflow .cf-send {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cf-accent);
+  color: var(--cf-launcher-fg);
+  font-weight: 600;
+}
+#chatflow .cf-send:disabled { opacity: .4; cursor: default; }
+#chatflow .cf-note { margin: 0; padding: 0 14px 10px; font-size: .78em; opacity: .55; text-align: center; }
+#chatflow .cf-note:empty { display: none; }
+
+@media (max-width: 749px) {
+  #chatflow.cf-hide-mobile { display: none; }
+  #chatflow.cf-open .cf-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+  #chatflow.cf-open .cf-launcher { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #chatflow .cf-panel { animation: none; }
+  #chatflow .cf-launcher { transition: none; }
+}
