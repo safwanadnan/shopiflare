@@ -44,6 +44,7 @@
       --cf-font-size: {{ s.font_size }}px;
     "
   ></div>
+  {%- if s.font == 'chatflow' %}{{ 'cf-fonts.css' | asset_url | stylesheet_tag }}{% endif %}
   {{ 'chat.css' | asset_url | stylesheet_tag }}
   <script src="{{ 'chat.js' | asset_url }}" defer></script>
 {%- endif -%}
