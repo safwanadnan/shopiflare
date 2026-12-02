@@ -56,7 +56,7 @@ export default function Inbox() {
           )}
           <s-stack gap="small-200">
             {conversations.map((c) => (
-              <Link key={c.conversation} to={`?c=${c.conversation}`}>
+              <Link key={c.conversation} to={`?c=${c.conversation}`} style={{ color: "inherit", textDecoration: "none" }}>
                 <s-box padding="small" borderRadius="base" background={c.conversation === active ? "strong" : "subdued"}>
                   <s-text type="strong">Visitor {c.conversation.slice(0, 8)}</s-text>
                   {c.sender === "visitor" && <s-badge tone="info">New</s-badge>}
