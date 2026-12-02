@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "a24593547e3614a375b7bb1a5fb74693"
-name = "chatflow-dev"
+name = "ChatFlow Dev"
 application_url = "https://dev.usechatflow.com"
 embedded = true
 
