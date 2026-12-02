@@ -18,7 +18,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const conversations = await listConversations(getDb(env), session.shop);
   return {
     // app embed handle = extensions/chat-widget/blocks/chat.liquid
-    themeEmbedUrl: `shopify://admin/themes/current/editor?context=apps&activateAppId=${env.SHOPIFY_API_KEY}/chat`,
+    themeEmbedUrl: `https://${session.shop}/admin/themes/current/editor?context=apps&activateAppId=${env.SHOPIFY_API_KEY}/chat`,
     conversations: conversations.length,
     awaitingReply: conversations.filter((c) => c.sender === "visitor").length,
   };
@@ -40,7 +40,7 @@ export default function Index() {
               <s-text type="strong">1. Turn on the chat widget</s-text>
               <s-text color="subdued">Enable the ChatFlow app embed in your theme editor and save.</s-text>
             </s-stack>
-            <s-button href={themeEmbedUrl} target="_top">
+            <s-button href={themeEmbedUrl} target="_blank">
               Open theme editor
             </s-button>
           </s-stack>
