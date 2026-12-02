@@ -2,7 +2,7 @@
 
 client_id = "1dfcf46678a6aa690f184241e19bce3c"
 name = "ChatFlow"
-application_url = "https://chatflow.usechatflow.workers.dev"
+application_url = "https://shopify.usechatflow.com"
 embedded = true
 
 [build]
@@ -37,12 +37,12 @@ scopes = "write_app_proxy"
 
 [auth]
 redirect_urls = [
-  "https://chatflow.usechatflow.workers.dev/auth/callback",
-  "https://chatflow.usechatflow.workers.dev/auth/shopify/callback",
-  "https://chatflow.usechatflow.workers.dev/api/auth/callback"
+  "https://shopify.usechatflow.com/auth/callback",
+  "https://shopify.usechatflow.com/auth/shopify/callback",
+  "https://shopify.usechatflow.com/api/auth/callback"
 ]
 
 [app_proxy]
-url = "https://chatflow.usechatflow.workers.dev/apps/chatflow"
+url = "https://shopify.usechatflow.com/apps/chatflow"
 subpath = "chatflow"
 prefix = "apps"
