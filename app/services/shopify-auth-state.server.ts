@@ -101,8 +101,12 @@ export function coordinateShopifyOAuth(transport: AbstractFetchFunc): AbstractFe
     const response = await transport(input, {
       ...init,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      redirect: "error",
+      // Workers reject redirect: "error" without a compatibility flag; "manual" plus this check never follows one either.
+      redirect: "manual",
     });
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error("Shopify OAuth token endpoint responded with a redirect.");
+    }
     context.grantReceived = response.ok;
     return response;
   };
