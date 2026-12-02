@@ -270,6 +270,8 @@ export const emailSettings = pgTable("EmailSettings", {
   // The store's PostShiba tenant and sending subdomain (see services/email/sending-domain.server.ts).
   tenantId: text("tenantId"),
   domainId: text("domainId"),
+  // A tenant can only send on a cluster where it has a live SMTP credential, even over the REST API.
+  credentialId: text("credentialId"),
   domainName: text("domainName"),
   domainStatus: text("domainStatus", { enum: ["provisioning", "ready", "failed"] }),
   domainError: text("domainError"),

@@ -1,0 +1,1 @@
+ALTER TABLE "EmailSettings" ADD COLUMN "credentialId" text;

@@ -7,6 +7,7 @@ import { getDb } from "../db.server";
 import { emailCampaigns, emailSends, emailSettings, emailSubscribers, shops } from "../db/schema";
 import { emailConfigured, type EmailEnv } from "../services/email/postshiba.server";
 import { ensureSendingDomain } from "../services/email/email.server";
+import { domainStatusOf } from "../services/email/sending-domain.server";
 
 const stats = {
   sent: count(),
@@ -42,7 +43,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
     db.select({ id: emailCampaigns.id }).from(emailCampaigns).where(and(eq(emailCampaigns.shop, shop), eq(emailCampaigns.status, "sent"))).limit(1),
   ]);
 
-  await ensureSendingDomain(env, db, shop, settings?.domainStatus ?? null);
+  await ensureSendingDomain(env, db, shop, domainStatusOf(settings));
 
   return {
     totals, monthSent: month.sent, daily, campaigns, subscribed: subscribers.n,
@@ -52,7 +53,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
       { label: "Sync your subscribers from Shopify", done: Boolean(settings?.syncedAt), href: "/app/email/subscribers", action: "Sync subscribers" },
       { label: "Send your first campaign", done: Boolean(sentCampaign), href: "/app/email/campaigns/new", action: "Create campaign" },
     ],
-    sendingReady: emailConfigured(env) && settings?.domainStatus === "ready",
+    sendingReady: emailConfigured(env) && domainStatusOf(settings) === "ready",
   };
 };
 

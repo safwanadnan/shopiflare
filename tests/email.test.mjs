@@ -17,7 +17,7 @@ async function setup() {
   const env = {
     ...pg.env,
     SHOPIFY_APP_URL: "https://app.example", SHOPIFY_API_KEY: "key", SHOPIFY_API_SECRET: "secret",
-    POSTSHIBA_API_KEY: "ps-key", POSTSHIBA_TEAM_ID: "team1", POSTSHIBA_SENDING_ZONE: "chatflow.tech", CLOUDFLARE_DNS_TOKEN: "cf", POSTSHIBA_WEBHOOK_SECRET: "whsec",
+    POSTSHIBA_API_KEY: "ps-key", POSTSHIBA_TEAM_ID: "team1", POSTSHIBA_CLUSTER_ID: "cl1", POSTSHIBA_SENDING_ZONE: "chatflow.tech", CLOUDFLARE_DNS_TOKEN: "cf", POSTSHIBA_WEBHOOK_SECRET: "whsec",
     EMAIL_QUEUE: { send: async body => queued.push(body), sendBatch: async messages => queued.push(...messages.map(m => m.body)) },
   };
   return {
@@ -97,7 +97,7 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
     const shop = "one.myshopify.com";
     await ctx.sql`INSERT INTO "Shop" (id, "shopifyDomain", name, currency) VALUES ('77', ${shop}, 'One Shop', 'USD')`;
     assert.match(await email.startCampaign(ctx.env, ctx.db, shop, "00000000-0000-4000-8000-000000000000") ?? "", /not found/i);
-    await ctx.sql`INSERT INTO "EmailSettings" (shop, "tenantId", "domainName", "domainStatus") VALUES (${shop}, 'tn1', 'one.chatflow.tech', 'ready')`;
+    await ctx.sql`INSERT INTO "EmailSettings" (shop, "tenantId", "credentialId", "domainName", "domainStatus") VALUES (${shop}, 'tn1', 'cr1', 'one.chatflow.tech', 'ready')`;
     await ctx.sql`INSERT INTO "EmailSubscriber" (shop, "customerId", email, "firstName", consent) VALUES
       (${shop}, 1, 'a@x.com', 'Ann', 'subscribed'), (${shop}, 2, 'b@x.com', null, 'unsubscribed'),
       (${shop}, 3, 'c@x.com', 'Cy', 'subscribed'), ('two.myshopify.com', 4, 'd@x.com', null, 'subscribed')`;
@@ -113,7 +113,7 @@ test("a campaign sends to subscribed customers once, then tracking, delivery and
 
     assert.equal(bulks.length, 1);
     const [{ body, headers }] = bulks;
-    assert.equal(headers["X-Capsule-Cluster-Id"], undefined);
+    assert.equal(headers["X-Capsule-Cluster-Id"], "cl1");
     assert.equal(body.from, '"One Shop" <hello@one.chatflow.tech>');
     assert.equal(body.tenant, "tn1", "each store sends as its own PostShiba tenant");
     assert.deepEqual(body.messages.map(m => m.to).sort(), ["a@x.com", "c@x.com"], "only this shop's subscribed customers");
@@ -185,6 +185,10 @@ test("provisioning creates the store's tenant and subdomain, publishes only its 
       assert.deepEqual(JSON.parse(init.body), { sending_domain: { name: "one.mail.chatflow.tech", tenant_id: "tn1" } });
       return Response.json(domain);
     }
+    if (url.pathname === "/api/v1/teams/team1/clusters/cl1/smtp_credentials") {
+      assert.deepEqual(JSON.parse(init.body), { smtp_credential: { tenant_id: "tn1" } });
+      return Response.json({ id: "cr1", password: "once" });
+    }
     if (url.pathname === "/api/v1/sending_domains/dom1/verify") return Response.json({ ...domain, sending_allowed: verified });
     // The sending zone is a label inside the Cloudflare zone, as with mail.usechatflow.com.
     if (url.pathname === "/client/v4/zones") return cf(url.searchParams.get("name") === "chatflow.tech" ? [{ id: "z1" }] : []);
@@ -206,7 +210,7 @@ test("provisioning creates the store's tenant and subdomain, publishes only its 
     verified = true;
     calls.length = 0;
     await email.handleEmailJob(env, job);
-    assert.ok(!calls.includes("POST /api/v1/teams/team1/tenants"), "a rerun reuses the saved tenant");
+    assert.ok(!calls.includes("POST /api/v1/teams/team1/tenants") && !calls.includes("POST /api/v1/teams/team1/clusters/cl1/smtp_credentials"), "a rerun reuses the saved tenant and credential");
     const settings = await email.loadEmailSettings(ctx.db, shop);
     assert.deepEqual([settings.tenantId, settings.domainName, settings.domainStatus], ["tn1", "one.mail.chatflow.tech", "ready"]);
 

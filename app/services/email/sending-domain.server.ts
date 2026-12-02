@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { AppDb } from "../../db.server";
 import { emailSettings } from "../../db/schema";
-import { createDomain, createTenant, listDomains, listTenants, verifyDomain, type EmailEnv, type SendingDomain } from "./postshiba.server";
+import { createCredential, createDomain, createTenant, listDomains, listTenants, verifyDomain, type EmailEnv, type SendingDomain } from "./postshiba.server";
 
 // Each store gets its own PostShiba tenant (separate suppressions, spam complaints and pause switch) and its own
 // sending subdomain under POSTSHIBA_SENDING_ZONE, whose DNS records we publish in Cloudflare.
@@ -43,6 +43,10 @@ export async function publishDns(env: EmailEnv, domain: SendingDomain) {
   }
 }
 
+/** Ready means the domain verified and the tenant can send on our cluster; stores set up before credentials existed redo setup. */
+export const domainStatusOf = (row: { domainStatus: string | null; credentialId: string | null } | undefined) =>
+  row?.domainStatus === "ready" && !row.credentialId ? null : row?.domainStatus ?? null;
+
 /** Queue job. Idempotent: safe to rerun after any step fails. Throws until the domain verifies so the queue retries. */
 export async function provisionSending(env: EmailEnv, db: AppDb, shop: string) {
   const settings = await db.query.emailSettings.findFirst({ where: eq(emailSettings.shop, shop) });
@@ -55,6 +59,11 @@ export async function provisionSending(env: EmailEnv, db: AppDb, shop: string) {
     const tenant = (await listTenants(env)).find(t => t.name === shop) ?? await createTenant(env, shop);
     tenantId = tenant.id;
     await save({ tenantId });
+  }
+
+  if (!settings?.credentialId) {
+    const credential = await createCredential(env, tenantId);
+    await save({ credentialId: credential.id });
   }
 
   const name = settings?.domainName ?? storeDomain(env, shop);

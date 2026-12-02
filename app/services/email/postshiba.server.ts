@@ -11,7 +11,7 @@ export type EmailEnv = Env & {
 
 const BASE = "https://app.postshiba.com/api/v1";
 
-export const emailConfigured = (env: EmailEnv) => Boolean(env.POSTSHIBA_API_KEY && env.POSTSHIBA_TEAM_ID && env.POSTSHIBA_SENDING_ZONE && env.CLOUDFLARE_DNS_TOKEN);
+export const emailConfigured = (env: EmailEnv) => Boolean(env.POSTSHIBA_API_KEY && env.POSTSHIBA_TEAM_ID && env.POSTSHIBA_CLUSTER_ID && env.POSTSHIBA_SENDING_ZONE && env.CLOUDFLARE_DNS_TOKEN);
 
 export class PostShibaError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -88,6 +88,9 @@ export const createTenant = (env: EmailEnv, name: string) => call<Tenant>(env, "
 export const listDomains = (env: EmailEnv) => call<SendingDomain[]>(env, "GET", "/teams/:team/sending_domains");
 export const createDomain = (env: EmailEnv, name: string, tenantId: string) =>
   call<SendingDomain>(env, "POST", "/teams/:team/sending_domains", { sending_domain: { name, tenant_id: tenantId } });
+// The password is returned once and never needed: we send over HTTPS. The credential just has to exist.
+export const createCredential = (env: EmailEnv, tenantId: string) =>
+  call<{ id: string }>(env, "POST", `/teams/:team/clusters/${encodeURIComponent(env.POSTSHIBA_CLUSTER_ID ?? "")}/smtp_credentials`, { smtp_credential: { tenant_id: tenantId } });
 export const verifyDomain = (env: EmailEnv, id: string) => call<SendingDomain>(env, "POST", `/sending_domains/${encodeURIComponent(id)}/verify`);
 
 export type DeliveryEvent = {

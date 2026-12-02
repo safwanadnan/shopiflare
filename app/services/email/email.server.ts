@@ -6,7 +6,7 @@ import { getShopify } from "../../shopify.server";
 import { logger } from "../logger.server";
 import { sendAppEvent, type AppEvent } from "./app-events.server";
 import { emailConfigured, findBulk, fromAddress, sendBulk, sendOne, PostShibaError, type DeliveryEvent, type EmailEnv } from "./postshiba.server";
-import { provisionSending } from "./sending-domain.server";
+import { domainStatusOf, provisionSending } from "./sending-domain.server";
 import { DEFAULT_BRAND, parseBlocks, parseBrand, renderEmail, renderSubject, type Brand } from "./render";
 import { STARTERS } from "./starters";
 
@@ -48,7 +48,7 @@ export async function loadEmailSettings(db: AppDb, shop: string): Promise<EmailS
     syncedAt: row?.syncedAt ?? null,
     tenantId: row?.tenantId ?? null,
     domainName: row?.domainName ?? null,
-    domainStatus: row?.domainStatus ?? null,
+    domainStatus: domainStatusOf(row),
     domainError: row?.domainError ?? null,
     shopName: profile.name,
     shopAddress: profile.address,

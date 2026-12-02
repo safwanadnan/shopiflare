@@ -22,6 +22,13 @@
       "when": 1796245837826,
       "tag": "20261202211037_email_sending_domain",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796247136475,
+      "tag": "20261202213216_email_credential",
+      "breakpoints": true
     }
   ]
 }
