@@ -30,18 +30,42 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "SHOP_INBOX", "class_name": "ShopInbox" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopInbox"] }],
+  "ratelimits": [
+    { "name": "CHAT_SEND_LIMIT", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "CHAT_READ_LIMIT", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } },
+    { "name": "SHOP_SEND_LIMIT", "namespace_id": "3003", "simple": { "limit": 600, "period": 60 } },
+    { "name": "SOCKET_LIMIT", "namespace_id": "3004", "simple": { "limit": 30, "period": 60 } }
+  ],
   "vars": {
     "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
-    "SCOPES": "write_app_proxy",
+    "SCOPES": "read_themes,write_app_proxy",
     "ENVIRONMENT": "local",
     "SHOPIFY_APP_URL": "http://localhost:3000",
+    "INBOX_URL": "http://localhost:3000",
     "SHOP_CUSTOM_DOMAIN": ""
   },
   "env": {
     "development": {
       "name": "chatflow-development",
-      "routes": [{ "pattern": "dev.usechatflow.com", "custom_domain": true }],
+      "routes": [
+        { "pattern": "dev.usechatflow.com", "custom_domain": true },
+        { "pattern": "inbox-dev.usechatflow.com", "custom_domain": true }
+      ],
       "workers_dev": false,
+      "durable_objects": {
+        "bindings": [{ "name": "SHOP_INBOX", "class_name": "ShopInbox" }]
+      },
+      // Per-key limits; keys are shop:conversation for chat calls and the client IP for socket connects.
+      "ratelimits": [
+        { "name": "CHAT_SEND_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "CHAT_READ_LIMIT", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+        { "name": "SHOP_SEND_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
+        { "name": "SOCKET_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -52,8 +76,9 @@
       ],
       "vars": {
         "SHOPIFY_APP_URL": "https://dev.usechatflow.com",
+        "INBOX_URL": "https://inbox-dev.usechatflow.com",
         "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
-        "SCOPES": "write_app_proxy",
+        "SCOPES": "read_themes,write_app_proxy",
         "ENVIRONMENT": "development",
         "SHOP_CUSTOM_DOMAIN": ""
       },
@@ -68,8 +93,21 @@
     },
     "production": {
       "name": "chatflow",
-      "routes": [{ "pattern": "shopify.usechatflow.com", "custom_domain": true }],
+      "routes": [
+        { "pattern": "shopify.usechatflow.com", "custom_domain": true },
+        { "pattern": "inbox.usechatflow.com", "custom_domain": true }
+      ],
       "workers_dev": false,
+      "durable_objects": {
+        "bindings": [{ "name": "SHOP_INBOX", "class_name": "ShopInbox" }]
+      },
+      // Per-key limits; keys are shop:conversation for chat calls and the client IP for socket connects.
+      "ratelimits": [
+        { "name": "CHAT_SEND_LIMIT", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "CHAT_READ_LIMIT", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } },
+        { "name": "SHOP_SEND_LIMIT", "namespace_id": "2003", "simple": { "limit": 600, "period": 60 } },
+        { "name": "SOCKET_LIMIT", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -80,8 +118,9 @@
       ],
       "vars": {
         "SHOPIFY_APP_URL": "https://shopify.usechatflow.com",
+        "INBOX_URL": "https://inbox.usechatflow.com",
         "SHOPIFY_API_KEY": "1dfcf46678a6aa690f184241e19bce3c",
-        "SCOPES": "write_app_proxy",
+        "SCOPES": "read_themes,write_app_proxy",
         "ENVIRONMENT": "production",
         "SHOP_CUSTOM_DOMAIN": ""
       },

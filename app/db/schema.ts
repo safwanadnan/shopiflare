@@ -209,6 +209,27 @@ export const chatMessages = sqliteTable(
   ],
 );
 
+// 6. Standalone inbox sign-in. Tokens and session IDs are stored only as SHA-256 hashes.
+export const inboxAuthTokens = sqliteTable("InboxAuthToken", {
+  tokenHash: text("tokenHash").primaryKey(),
+  shop: text("shop").notNull(),
+  userId: text("userId"),
+  expiresAt: integer("expiresAt").notNull(),
+  usedAt: integer("usedAt"),
+});
+
+export const inboxSessions = sqliteTable(
+  "InboxSession",
+  {
+    idHash: text("idHash").primaryKey(),
+    shop: text("shop").notNull(),
+    userId: text("userId"),
+    createdAt: integer("createdAt").notNull(),
+    expiresAt: integer("expiresAt").notNull(),
+  },
+  (table) => [index("InboxSession_shop_idx").on(table.shop)],
+);
+
 // ==========================================
 // Relations
 // ==========================================

@@ -52,7 +52,6 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         <a href="/app" rel="home">Home</a>
-        <s-link href="/app/inbox">Live chat inbox</s-link>
       </s-app-nav>
       <Outlet />
     </AppProvider>

@@ -22,6 +22,13 @@
       "when": 1796206690487,
       "tag": "20261202101810_chat_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796233747783,
+      "tag": "20261202174907_inbox_auth",
+      "breakpoints": true
     }
   ]
 }
