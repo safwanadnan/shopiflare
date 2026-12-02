@@ -24,6 +24,7 @@
     data-auto-open="{{ s.auto_open_seconds }}"
     data-show-timestamps="{{ s.show_timestamps }}"
     data-sound="{{ s.sound }}"
+    data-hours="{{ app.metafields.chatflow.settings.value | json | escape }}"
     style="
       {%- if s.button_color != blank %}--cf-launcher-bg: {{ s.button_color }};{% endif -%}
       {%- if s.button_text_color != blank %}--cf-launcher-fg: {{ s.button_text_color }};{% endif -%}

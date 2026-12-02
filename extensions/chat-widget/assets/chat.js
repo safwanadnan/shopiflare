@@ -131,10 +131,34 @@
     return el;
   }
 
+  // Business hours and away message, saved in ChatFlow's Live chat settings (an app metafield).
+  let hours = null;
+  try {
+    hours = JSON.parse(cfg.hours || "null");
+  } catch {}
+  function isAway() {
+    if (!hours?.hoursEnabled) return false;
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", { timeZone: hours.timezone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+          .formatToParts(new Date())
+          .map((p) => [p.type, p.value]),
+      );
+      const day = hours.days?.[parts.weekday.toLowerCase().slice(0, 3)];
+      const now = `${parts.hour}:${parts.minute}`;
+      return !(day?.open && now >= day.start && now < day.end);
+    } catch {
+      return false; // an unknown timezone shouldn't hide the chat
+    }
+  }
+
   function greet() {
-    if (greeted || !cfg.greeting) return;
+    if (greeted) return;
     greeted = true;
-    log.prepend(add("agent", cfg.greeting));
+    const away = isAway();
+    $(".cf-subtitle").textContent = away ? "We're away right now" : cfg.subtitle;
+    if (away && hours.awayMessage) log.prepend(add("agent", hours.awayMessage));
+    if (cfg.greeting) log.prepend(add("agent", cfg.greeting));
   }
 
   function setUnread(n) {

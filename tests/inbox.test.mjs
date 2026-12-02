@@ -117,7 +117,7 @@ test("the theme check finds only ChatFlow's embed", async () => {
         },
       },
     })}`;
-    assert.deepEqual(findEmbed(data, "chatflow-dev")?.settings, { position: "left" });
+    assert.equal(findEmbed(data, "chatflow-dev")?.type, "shopify://apps/chatflow-dev/blocks/chat/0d2f5c1e-0000-4000-8000-000000000001");
     assert.equal(findEmbed(data, "chatflow"), undefined, "a handle prefix must not match another app");
     assert.equal(findEmbed(JSON.stringify({ current: {} }), "chatflow-dev"), undefined);
   } finally {

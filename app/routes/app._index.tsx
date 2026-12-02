@@ -3,8 +3,6 @@ import { useLoaderData } from "react-router";
 import { getEmbedStatus } from "../services/theme-embed.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { getShopify } from "../shopify.server";
-import { getDb } from "../db.server";
-import { listConversations } from "../services/chat.server";
 
 const UPCOMING_CHANNELS = [
   { title: "Email automations", icon: "email", body: "Abandoned cart, order confirmation and win-back emails." },
@@ -16,13 +14,11 @@ const UPCOMING_CHANNELS = [
 export const loader = async ({ request, context }: LoaderFunctionArgs) => {
   const env = context.cloudflare.env;
   const { session, admin } = await getShopify(env).authenticate.admin(request);
-  const [conversations, embed] = await Promise.all([listConversations(getDb(env), session.shop), getEmbedStatus(admin)]);
+  const embed = await getEmbedStatus(admin);
   return {
     embed,
     // app embed handle = extensions/chat-widget/blocks/chat.liquid
     themeEmbedUrl: `https://${session.shop}/admin/themes/current/editor?context=apps&activateAppId=${env.SHOPIFY_API_KEY}/chat`,
-    conversations: conversations.length,
-    awaitingReply: conversations.filter((c) => c.sender === "visitor").length,
   };
 };
 
@@ -41,10 +37,8 @@ async function openInbox() {
   }
 }
 
-const SCHEMES: Record<string, string> = { light: "Light", dark: "Dark", auto: "Matches shopper's device" };
-
 export default function Index() {
-  const { themeEmbedUrl, conversations, awaitingReply, embed } = useLoaderData<typeof loader>();
+  const { themeEmbedUrl, embed } = useLoaderData<typeof loader>();
 
   return (
     <s-page heading="ChatFlow">
@@ -83,32 +77,12 @@ export default function Index() {
                 {embed.state === "on" ? `Showing on your live theme, ${embed.themeName}.` : `Not turned on in your live theme, ${embed.themeName}.`}
               </s-text>
             </s-stack>
-            {embed.state === "on" && (
-              <s-grid gridTemplateColumns="repeat(auto-fill, minmax(180px, 1fr))" gap="base">
-                <s-stack gap="small-100">
-                  <s-text color="subdued">Position</s-text>
-                  <s-text>{embed.settings.position === "left" ? "Bottom left" : "Bottom right"}</s-text>
-                </s-stack>
-                <s-stack gap="small-100">
-                  <s-text color="subdued">Color scheme</s-text>
-                  <s-text>{SCHEMES[String(embed.settings.color_scheme)] ?? "Light"}</s-text>
-                </s-stack>
-                <s-stack gap="small-100">
-                  <s-text color="subdued">Powered by ChatFlow</s-text>
-                  <s-text>{embed.settings.show_branding ? "Shown" : "Hidden"}</s-text>
-                </s-stack>
-                <s-stack gap="small-100">
-                  <s-text color="subdued">On mobile</s-text>
-                  <s-text>{embed.settings.show_on_mobile ? "Shown" : "Hidden"}</s-text>
-                </s-stack>
-                <s-stack gap="small-100">
-                  <s-text color="subdued">Welcome message</s-text>
-                  <s-text>{String(embed.settings.welcome_message)}</s-text>
-                </s-stack>
-              </s-grid>
-            )}
+            <s-paragraph>
+              For detailed settings like colors, launcher, position and welcome message, open your theme editor. Business hours and
+              the away message are in <s-link href="/app/settings">Live chat settings</s-link>.
+            </s-paragraph>
             <s-stack direction="inline">
-              <s-button href={themeEmbedUrl} target="_blank">{embed.state === "on" ? "Edit in theme editor" : "Turn on in theme editor"}</s-button>
+              <s-button href={themeEmbedUrl} target="_blank">{embed.state === "on" ? "Open theme editor" : "Turn on in theme editor"}</s-button>
             </s-stack>
           </s-stack>
         ) : (
@@ -120,18 +94,6 @@ export default function Index() {
         )}
       </s-section>
 
-      <s-section heading="Live chat">
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          <s-box padding="base" borderRadius="base" background="subdued">
-            <s-text color="subdued">Conversations</s-text>
-            <s-heading>{conversations}</s-heading>
-          </s-box>
-          <s-box padding="base" borderRadius="base" background="subdued">
-            <s-text color="subdued">Awaiting reply</s-text>
-            <s-heading>{awaitingReply}</s-heading>
-          </s-box>
-        </s-grid>
-      </s-section>
 
       <s-section heading="Channels">
         <s-grid gridTemplateColumns="repeat(auto-fill, minmax(220px, 1fr))" gap="base">

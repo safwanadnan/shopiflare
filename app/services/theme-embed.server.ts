@@ -1,22 +1,12 @@
-// Reads the live theme's ChatFlow embed settings (read_themes) so the app can show them on each load.
-// Editing stays in the theme editor: writing theme files needs write_themes, which Shopify restricts.
-
-// Mirrors the schema defaults in extensions/chat-widget/blocks/chat.liquid for settings the merchant never changed.
-const DEFAULTS = {
-  position: "right",
-  color_scheme: "light",
-  font_family: "chatflow",
-  welcome_message: "Hey, how can we help you today?",
-  show_branding: true,
-  show_on_mobile: true,
-};
+// Reads whether the live theme has the ChatFlow embed turned on (read_themes), on each app load.
+// Widget settings stay in the theme editor: writing theme files needs write_themes, which Shopify restricts.
 
 export type EmbedStatus =
-  | { state: "on" | "off"; themeName: string; settings: Record<string, unknown> }
-  | { state: "missing-permission" | "unknown"; themeName?: undefined; settings?: undefined };
+  | { state: "on" | "off"; themeName: string }
+  | { state: "missing-permission" | "unknown"; themeName?: undefined };
 
 type Admin = { graphql: (query: string) => Promise<Response> };
-type Block = { type?: string; disabled?: boolean; settings?: Record<string, unknown> };
+type Block = { type?: string; disabled?: boolean };
 
 const QUERY = `#graphql
   query ChatFlowEmbed {
@@ -51,11 +41,7 @@ export async function getEmbedStatus(admin: Admin): Promise<EmbedStatus> {
     const content = theme.files.nodes[0]?.body.content;
     const handle = json.data?.currentAppInstallation?.app.handle;
     const block = content && handle ? findEmbed(content, handle) : undefined;
-    return {
-      state: block && !block.disabled ? "on" : "off",
-      themeName: theme.name,
-      settings: { ...DEFAULTS, ...block?.settings },
-    };
+    return { state: block && !block.disabled ? "on" : "off", themeName: theme.name };
   } catch {
     // A store that hasn't approved read_themes yet makes the SDK throw on the access error.
     return { state: "missing-permission" };
