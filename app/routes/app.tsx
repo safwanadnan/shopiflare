@@ -51,7 +51,7 @@ export default function App() {
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Home</s-link>
+        <a href="/app" rel="home">Home</a>
         <s-link href="/app/inbox">Live chat inbox</s-link>
       </s-app-nav>
       <Outlet />
