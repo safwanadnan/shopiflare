@@ -22,6 +22,11 @@
     }
   },
   "upload_source_maps": true,
+  "queues": {
+    "producers": [{ "binding": "EMAIL_QUEUE", "queue": "chatflow-email-local" }],
+    "consumers": [{ "queue": "chatflow-email-local", "max_batch_size": 10, "max_retries": 10 }]
+  },
+  "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
@@ -42,13 +47,15 @@
   ],
   "vars": {
     "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
-    "SCOPES": "read_themes,write_app_proxy",
+    "SCOPES": "read_customers,read_orders,read_themes,write_app_proxy,write_customers",
     "ENVIRONMENT": "local",
     "SHOPIFY_APP_URL": "http://localhost:3000",
     "INBOX_URL": "http://localhost:3000",
     "SHOP_CUSTOM_DOMAIN": "",
         "META_APP_ID": "",
-        "META_CONFIG_ID": ""
+        "META_CONFIG_ID": "",
+    "POSTSHIBA_CLUSTER_ID": "",
+    "POSTSHIBA_FROM_DOMAIN": ""
   },
   "env": {
     "development": {
@@ -68,6 +75,11 @@
         { "name": "SHOP_SEND_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
         { "name": "SOCKET_LIMIT", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } }
       ],
+      "queues": {
+        "producers": [{ "binding": "EMAIL_QUEUE", "queue": "chatflow-email-dev" }],
+        "consumers": [{ "queue": "chatflow-email-dev", "max_batch_size": 10, "max_retries": 10 }]
+      },
+      "triggers": { "crons": ["* * * * *"] },
       "hyperdrive": [
         { "binding": "HYPERDRIVE", "id": "3d6cd5143f71471888bb4dd7f14bccd4" }
       ],
@@ -75,11 +87,13 @@
         "SHOPIFY_APP_URL": "https://dev.usechatflow.com",
         "INBOX_URL": "https://inbox-dev.usechatflow.com",
         "SHOPIFY_API_KEY": "a24593547e3614a375b7bb1a5fb74693",
-        "SCOPES": "read_themes,write_app_proxy",
+        "SCOPES": "read_customers,read_orders,read_themes,write_app_proxy,write_customers",
         "ENVIRONMENT": "development",
         "SHOP_CUSTOM_DOMAIN": "",
         "META_APP_ID": "",
-        "META_CONFIG_ID": ""
+        "META_CONFIG_ID": "",
+        "POSTSHIBA_CLUSTER_ID": "KjkWrj",
+        "POSTSHIBA_FROM_DOMAIN": "usechatflow.com"
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"
@@ -107,6 +121,11 @@
         { "name": "SHOP_SEND_LIMIT", "namespace_id": "2003", "simple": { "limit": 600, "period": 60 } },
         { "name": "SOCKET_LIMIT", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } }
       ],
+      "queues": {
+        "producers": [{ "binding": "EMAIL_QUEUE", "queue": "chatflow-email-prod" }],
+        "consumers": [{ "queue": "chatflow-email-prod", "max_batch_size": 10, "max_retries": 10 }]
+      },
+      "triggers": { "crons": ["* * * * *"] },
       "hyperdrive": [
         { "binding": "HYPERDRIVE", "id": "<production-hyperdrive-id>" }
       ],
@@ -114,11 +133,13 @@
         "SHOPIFY_APP_URL": "https://shopify.usechatflow.com",
         "INBOX_URL": "https://inbox.usechatflow.com",
         "SHOPIFY_API_KEY": "1dfcf46678a6aa690f184241e19bce3c",
-        "SCOPES": "read_themes,write_app_proxy",
+        "SCOPES": "read_customers,read_orders,read_themes,write_app_proxy,write_customers",
         "ENVIRONMENT": "production",
         "SHOP_CUSTOM_DOMAIN": "",
         "META_APP_ID": "",
-        "META_CONFIG_ID": ""
+        "META_CONFIG_ID": "",
+        "POSTSHIBA_CLUSTER_ID": "",
+        "POSTSHIBA_FROM_DOMAIN": ""
       },
       "version_metadata": {
         "binding": "VERSION_METADATA"

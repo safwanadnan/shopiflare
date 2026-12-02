@@ -4,6 +4,8 @@ import { requestContext } from "../app/services/request-context.server";
 import { getDb } from "../app/db.server";
 import { getInboxIdentity, isSameOrigin } from "../app/services/inbox-auth.server";
 import { connectSocket, verifyWidgetToken } from "../app/services/realtime.server";
+import { failCampaign, handleEmailJob, postShibaFields, startDueCampaigns, type EmailJob } from "../app/services/email/email.server";
+import { handleTracking } from "../app/services/email/tracking-routes.server";
 
 export { ShopInbox } from "./shop-inbox";
 
@@ -93,6 +95,10 @@ export default {
       }
 
       if (path === "/inbox/ws" || path === "/widget/ws") return socket(request, env, url);
+      if (path.startsWith("/e/") && !onInboxHost) {
+        const tracked = await handleTracking(request, env, ctx, path);
+        if (tracked) return tracked;
+      }
 
       let response: Response;
       try {
@@ -109,4 +115,30 @@ export default {
       return response;
     });
   },
-} satisfies ExportedHandler<Env>;
+
+  // Email sending, subscriber sync, consent pushes and App Events (see EmailJob).
+  async queue(batch: MessageBatch<EmailJob>, env: Env, ctx: ExecutionContext) {
+    for (const message of batch.messages) {
+      await requestContext.run({ requestId: message.id, environment: env.ENVIRONMENT, version: env.VERSION_METADATA?.id, execution: ctx }, async () => {
+        try {
+          await handleEmailJob(env, message.body);
+          message.ack();
+        } catch (error) {
+          logger.error("email.job_failed", { error, type: message.body.type, attempts: message.attempts, ...postShibaFields(error) });
+          if (message.attempts >= 5) {
+            if (message.body.type === "campaign") await failCampaign(env, message.body.campaignId, error).catch(() => {});
+            message.ack();
+          } else {
+            message.retry({ delaySeconds: Math.min(300, 10 * 2 ** message.attempts) });
+          }
+        }
+      });
+    }
+  },
+
+  // Every minute: start scheduled campaigns that are due.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    await requestContext.run({ requestId: crypto.randomUUID(), environment: env.ENVIRONMENT, version: env.VERSION_METADATA?.id, execution: ctx },
+      () => startDueCampaigns(env).catch(error => logger.error("email.schedule_failed", { error })));
+  },
+} satisfies ExportedHandler<Env, EmailJob>;

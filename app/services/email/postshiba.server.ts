@@ -1,0 +1,106 @@
+// PostShiba REST client (https://www.postshiba.com/docs/api-reference/sending) and delivery webhook verification.
+
+export type EmailEnv = Env & {
+  POSTSHIBA_API_KEY?: string; // Full or Send-only key
+  POSTSHIBA_WEBHOOK_SECRET?: string; // delivery webhook endpoint's signing secret
+  POSTSHIBA_CLUSTER_ID?: string; // Marketing (bulk) cluster; PostShiba picks one if empty
+  POSTSHIBA_FROM_DOMAIN?: string; // verified sending domain, e.g. mail.usechatflow.com
+};
+
+const BASE = "https://app.postshiba.com/api/v1";
+
+export const emailConfigured = (env: EmailEnv) => Boolean(env.POSTSHIBA_API_KEY && env.POSTSHIBA_FROM_DOMAIN);
+
+export class PostShibaError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+  get retryable() {
+    return this.status === 429 || this.status >= 500;
+  }
+}
+
+async function call<T>(env: EmailEnv, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  if (!emailConfigured(env)) throw new PostShibaError(0, "not_configured", "Email sending isn't set up yet.");
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${env.POSTSHIBA_API_KEY}`,
+      "Content-Type": "application/json",
+      ...(env.POSTSHIBA_CLUSTER_ID ? { "X-Capsule-Cluster-Id": env.POSTSHIBA_CLUSTER_ID } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new PostShibaError(response.status, String(data.error ?? "http_error"), String(data.message ?? data.error ?? `PostShiba returned ${response.status}`));
+  }
+  return data as T;
+}
+
+export type BulkMessage = { to: string; variables: Record<string, string>; unique_args?: Record<string, string | number> };
+export type BulkRequest = {
+  from: string;
+  subject: string;
+  html: string;
+  text: string;
+  reply_to?: string;
+  headers?: Record<string, string>;
+  unique_args?: Record<string, string | number>;
+  reference: string;
+  messages: BulkMessage[];
+};
+export type BulkResponse = { id: string; status: string; messages: { to: string; message_id: string }[] };
+
+export const sendBulk = (env: EmailEnv, request: BulkRequest) => call<BulkResponse>(env, "POST", "/emails/bulk", request);
+
+/** Bulk sends have no idempotency key; look up the reference before retrying one that may have been accepted. */
+export async function findBulk(env: EmailEnv, reference: string) {
+  const data = await call<{ data?: BulkResponse[] } | BulkResponse[]>(env, "GET", `/emails/bulk?reference=${encodeURIComponent(reference)}`);
+  const list = Array.isArray(data) ? data : data.data ?? [];
+  return list.find(bulk => (bulk as { reference?: string }).reference === reference) ?? null;
+}
+
+export const sendOne = (env: EmailEnv, message: { from: string; to: string[]; subject: string; html: string; text: string; reply_to?: string }) =>
+  call<{ id?: string }>(env, "POST", "/emails", message);
+
+/** "Store Name" <store-handle@mail.example.com>, with the display name reduced to safe characters. */
+export function fromAddress(env: EmailEnv, shop: string, fromName: string) {
+  const local = shop.replace(/\.myshopify\.com$/, "").replace(/[^a-z0-9-]/gi, "").slice(0, 60) || "store";
+  const name = fromName.replace(/["\\<>\r\n]/g, "").trim().slice(0, 80);
+  return `${name ? `"${name}" ` : ""}<${local}@${env.POSTSHIBA_FROM_DOMAIN}>`;
+}
+
+export type DeliveryEvent = {
+  event: "processed" | "delivered" | "deferred" | "bounce" | "dropped" | "spamreport" | "unsubscribe" | string;
+  email?: string;
+  timestamp?: number;
+  sg_event_id?: string;
+  reason?: string;
+  type?: string;
+  unique_args?: Record<string, unknown>;
+};
+
+const MAX_BODY = 5 * 1024 * 1024;
+const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, "0")).join("");
+
+/** HMAC-SHA256 of `{timestamp}.{raw body}` in X-Capsule-Signature (https://www.postshiba.com/docs/webhooks/verify-webhooks-requests). */
+export async function verifyPostShibaWebhook(request: Request, secret: string | undefined, now = Date.now()): Promise<DeliveryEvent[]> {
+  if (!secret) throw new Response("Webhook secret not configured", { status: 503 });
+  const timestamp = request.headers.get("X-Capsule-Timestamp") ?? "";
+  const given = (request.headers.get("X-Capsule-Signature") ?? "").replace(/^sha256=/, "");
+  if (!/^\d+$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > 300) throw new Response("Stale signature", { status: 401 });
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new Response("Too large", { status: 413 });
+  const body = await request.text();
+  if (body.length > MAX_BODY) throw new Response("Too large", { status: 413 });
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const expected = hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${timestamp}.${body}`)));
+  // Constant-time compare.
+  let diff = expected.length ^ given.length;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (given.charCodeAt(i) || 0);
+  if (diff !== 0) throw new Response("Bad signature", { status: 401 });
+  const events = JSON.parse(body) as unknown;
+  if (!Array.isArray(events)) throw new Response("Expected an array", { status: 400 });
+  return events as DeliveryEvent[];
+}

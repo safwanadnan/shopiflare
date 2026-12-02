@@ -8,6 +8,13 @@
       "when": 1796237334017,
       "tag": "20261202184854_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796238563743,
+      "tag": "20261202190923_email",
+      "breakpoints": true
     }
   ]
 }

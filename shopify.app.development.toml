@@ -28,12 +28,20 @@ api_version = "2026-10"
   uri = "/webhooks/app_subscriptions/update"
 
   [[webhooks.subscriptions]]
+  topics = [ "customers/create", "customers/update", "customers/delete" ]
+  uri = "/webhooks/email/customers"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/create" ]
+  uri = "/webhooks/email/orders"
+
+  [[webhooks.subscriptions]]
   compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
   uri = "/webhooks/compliance"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_themes,write_app_proxy"
+scopes = "read_customers,read_orders,read_themes,write_app_proxy,write_customers"
 
 [auth]
 redirect_urls = [

@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   primaryKey,
   check,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 const dateTime = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -255,6 +256,121 @@ export const inboxSessions = pgTable(
   },
   (table) => [index("InboxSession_shop_idx").on(table.shop)],
 );
+
+// 7. Email marketing. Subscribers mirror Shopify customers; Shopify owns consent.
+export const emailSettings = pgTable("EmailSettings", {
+  shop: text("shop").primaryKey(),
+  fromName: text("fromName"),
+  replyTo: text("replyTo"),
+  brand: jsonb("brand").notNull().default({}),
+  smartSending: boolean("smartSending").notNull().default(true),
+  smartSendingHours: integer("smartSendingHours").notNull().default(16),
+  syncStatus: text("syncStatus", { enum: ["idle", "syncing", "failed"] }).notNull().default("idle"),
+  syncedAt: dateTime("syncedAt"),
+  updatedAt: dateTime("updatedAt").notNull().defaultNow(),
+});
+
+export const emailSubscribers = pgTable(
+  "EmailSubscriber",
+  {
+    shop: text("shop").notNull(),
+    customerId: bigint("customerId", { mode: "number" }).notNull(),
+    email: text("email").notNull(),
+    firstName: text("firstName"),
+    lastName: text("lastName"),
+    // Shopify's CustomerEmailMarketingState, lowercased.
+    consent: text("consent").notNull(),
+    consentUpdatedAt: dateTime("consentUpdatedAt"),
+    source: text("source", { enum: ["shopify", "import", "popup"] }).notNull().default("shopify"),
+    ordersCount: integer("ordersCount").notNull().default(0),
+    amountSpent: doublePrecision("amountSpent").notNull().default(0),
+    signedUpAt: dateTime("signedUpAt"),
+    updatedAt: dateTime("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.shop, table.customerId] }),
+    index("EmailSubscriber_shop_email_idx").on(table.shop, table.email),
+    index("EmailSubscriber_shop_consent_idx").on(table.shop, table.consent, table.customerId),
+  ],
+);
+
+export const emailTemplates = pgTable(
+  "EmailTemplate",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shop: text("shop").notNull(),
+    name: text("name").notNull(),
+    subject: text("subject").notNull().default(""),
+    previewText: text("previewText").notNull().default(""),
+    blocks: jsonb("blocks").notNull().default([]),
+    createdAt: dateTime("createdAt").notNull().defaultNow(),
+    updatedAt: dateTime("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [index("EmailTemplate_shop_idx").on(table.shop, table.updatedAt)],
+);
+
+export const emailCampaigns = pgTable(
+  "EmailCampaign",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shop: text("shop").notNull(),
+    name: text("name").notNull(),
+    subject: text("subject").notNull().default(""),
+    previewText: text("previewText").notNull().default(""),
+    blocks: jsonb("blocks").notNull().default([]),
+    status: text("status", { enum: ["draft", "scheduled", "sending", "sent", "failed"] }).notNull().default("draft"),
+    scheduledAt: dateTime("scheduledAt"),
+    sentAt: dateTime("sentAt"),
+    // Rendered once when sending starts so every batch sends identical content.
+    html: text("html"),
+    text: text("text"),
+    links: jsonb("links"),
+    // Last customerId handed to PostShiba; batches resume after it.
+    cursor: bigint("cursor", { mode: "number" }).notNull().default(0),
+    recipients: integer("recipients").notNull().default(0),
+    error: text("error"),
+    createdAt: dateTime("createdAt").notNull().defaultNow(),
+    updatedAt: dateTime("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("EmailCampaign_shop_idx").on(table.shop, table.createdAt),
+    index("EmailCampaign_status_idx").on(table.status, table.scheduledAt),
+  ],
+);
+
+// One row per recipient per campaign. Its id is the token in tracking and unsubscribe links.
+export const emailSends = pgTable(
+  "EmailSend",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shop: text("shop").notNull(),
+    campaignId: uuid("campaignId").notNull().references(() => emailCampaigns.id, { onDelete: "cascade" }),
+    customerId: bigint("customerId", { mode: "number" }).notNull(),
+    email: text("email").notNull(),
+    messageId: text("messageId"),
+    status: text("status", { enum: ["queued", "delivered", "deferred", "bounced", "dropped"] }).notNull().default("queued"),
+    sentAt: dateTime("sentAt").notNull().defaultNow(),
+    deliveredAt: dateTime("deliveredAt"),
+    openedAt: dateTime("openedAt"),
+    clickedAt: dateTime("clickedAt"),
+    clicks: integer("clicks").notNull().default(0),
+    bouncedAt: dateTime("bouncedAt"),
+    complainedAt: dateTime("complainedAt"),
+    unsubscribedAt: dateTime("unsubscribedAt"),
+    orderId: bigint("orderId", { mode: "number" }),
+    revenue: doublePrecision("revenue"),
+    error: text("error"),
+  },
+  (table) => [
+    uniqueIndex("EmailSend_campaign_customer_key").on(table.campaignId, table.customerId),
+    index("EmailSend_shop_sentAt_idx").on(table.shop, table.sentAt),
+    index("EmailSend_shop_email_idx").on(table.shop, table.email, table.clickedAt),
+  ],
+);
+
+export type EmailSubscriberRecord = typeof emailSubscribers.$inferSelect;
+export type EmailCampaignRecord = typeof emailCampaigns.$inferSelect;
+export type EmailTemplateRecord = typeof emailTemplates.$inferSelect;
 
 // ==========================================
 // Relations

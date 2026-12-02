@@ -5,6 +5,7 @@ import { verifyShopifyWebhook } from "../services/shopify-webhook-auth.server";
 import { deleteShopMessages } from "../services/chat.server";
 import { deleteShopInboxAccess } from "../services/inbox-auth.server";
 import { deleteShopWhatsApp } from "../services/whatsapp.server";
+import { redactEmailData } from "../services/email/email.server";
 
 const complianceTopics = ["customers/data_request", "customers/redact", "shop/redact"];
 
@@ -17,8 +18,13 @@ export const action = async ({ request, context }: ActionFunctionArgs) => {
   }
 
   const db = getDb(env);
-  // shortcut: chats are keyed by anonymous visitor ids, not customer ids, so customers/* needs no lookup yet; link them before storing customer data.
+  // shortcut: chats are keyed by anonymous visitor ids, not customer ids, so chat needs no customers/* lookup yet.
+  if (topic === "customers/redact") {
+    const customer = (payload.customer ?? {}) as { id?: unknown; email?: unknown };
+    await redactEmailData(db, shop, { id: Number(customer.id), email: typeof customer.email === "string" ? customer.email : undefined });
+  }
   if (topic === "shop/redact") {
+    await redactEmailData(db, shop);
     await deleteShopMessages(db, shop);
     await deleteShopInboxAccess(db, shop);
     await deleteShopWhatsApp(db, shop, { contacts: true });
