@@ -1,9 +1,6 @@
 // Reads the live theme's ChatFlow embed settings (read_themes) so the app can show them on each load.
 // Editing stays in the theme editor: writing theme files needs write_themes, which Shopify restricts.
 
-// extensions/chat-widget/shopify.extension.toml uid; the embed's block type ends with /blocks/chat/<uid>.
-const EXTENSION_UID = "288ab506-3769-fe13-0858-10bbb247f01cb0ff7c2a";
-
 // Mirrors the schema defaults in extensions/chat-widget/blocks/chat.liquid for settings the merchant never changed.
 const DEFAULTS = {
   position: "right",
@@ -23,6 +20,7 @@ type Block = { type?: string; disabled?: boolean; settings?: Record<string, unkn
 
 const QUERY = `#graphql
   query ChatFlowEmbed {
+    currentAppInstallation { app { handle } }
     themes(first: 1, roles: [MAIN]) {
       nodes {
         name
@@ -33,24 +31,26 @@ const QUERY = `#graphql
     }
   }`;
 
-export function findEmbed(settingsData: string): Block | undefined {
+// The embed's block type is shopify://apps/<app handle>/blocks/chat/<id>; the handle differs per app (dev, production).
+export function findEmbed(settingsData: string, appHandle: string): Block | undefined {
   // settings_data.json may start with a generated /* … */ comment.
   const data = JSON.parse(settingsData.replace(/^\s*\/\*[\s\S]*?\*\//, ""));
   const blocks: Block[] = Object.values(data?.current?.blocks ?? {});
-  return blocks.find((b) => b.type?.startsWith("shopify://apps/") && b.type.endsWith(`/blocks/chat/${EXTENSION_UID}`));
+  return blocks.find((b) => b.type?.startsWith(`shopify://apps/${appHandle}/blocks/chat/`));
 }
 
 export async function getEmbedStatus(admin: Admin): Promise<EmbedStatus> {
   try {
     const response = await admin.graphql(QUERY);
     const json = (await response.json()) as {
-      data?: { themes?: { nodes: { name: string; files: { nodes: { body: { content?: string } }[] } }[] } };
+      data?: { currentAppInstallation?: { app: { handle: string } }; themes?: { nodes: { name: string; files: { nodes: { body: { content?: string } }[] } }[] } };
       errors?: unknown;
     };
     const theme = json.data?.themes?.nodes[0];
     if (!theme) return { state: json.errors ? "missing-permission" : "unknown" };
     const content = theme.files.nodes[0]?.body.content;
-    const block = content ? findEmbed(content) : undefined;
+    const handle = json.data?.currentAppInstallation?.app.handle;
+    const block = content && handle ? findEmbed(content, handle) : undefined;
     return {
       state: block && !block.disabled ? "on" : "off",
       themeName: theme.name,
