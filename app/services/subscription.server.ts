@@ -247,25 +247,18 @@ export async function processAppSubscriptionWebhook(
     }
 
     const numericId = String(rawSub.admin_graphql_api_id).replace(/\D/g, "");
-    const lineItem = rawSub.line_items?.[0];
-    const plan = lineItem?.plan;
-    const pricing = plan?.pricing_details;
 
+    // The webhook has no line items, trial, period end or test flag, so those keep what the last sync saved.
     const subData: InsertAppSubscriptionRecord = {
       id: numericId,
       shopifySubscriptionId: rawSub.admin_graphql_api_id,
       name: rawSub.name || null,
       status: rawSub.status || null,
       adminGraphqlApiId: rawSub.admin_graphql_api_id,
-      test: Boolean(rawSub.test),
-      trialDays: rawSub.trial_days != null ? Number(rawSub.trial_days) : null,
-      currentPeriodEnd: rawSub.current_period_end ? new Date(rawSub.current_period_end) : null,
-      price: pricing?.price ? parseFloat(pricing.price) : null,
-      currency: pricing?.currency_code || null,
-      interval: pricing?.interval || null,
-      cappedAmount: pricing?.capped_amount ? parseFloat(pricing.capped_amount) : null,
-      terms: pricing?.terms || null,
-      lineItems: rawSub.line_items ? JSON.stringify(rawSub.line_items) : null,
+      price: rawSub.price ? parseFloat(rawSub.price) : null,
+      currency: rawSub.currency || null,
+      interval: rawSub.interval?.toUpperCase() || null,
+      cappedAmount: rawSub.capped_amount ? parseFloat(rawSub.capped_amount) : null,
       rawPayload: JSON.stringify(payload),
       shopId: shopRecord.id,
       shopifyCreatedAt: rawSub.created_at ? new Date(rawSub.created_at) : null,
