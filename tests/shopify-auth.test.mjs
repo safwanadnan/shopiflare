@@ -9,39 +9,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "vite";
 import "@shopify/shopify-app-react-router/adapters/node";
 import { abstractFetch, setAbstractFetchFunc } from "@shopify/shopify-api/runtime";
+import { sqliteBinding } from "./d1.mjs";
 
 // Run the real SDK and session adapter against the actual migration SQL.
-// This binding implements the D1 methods used by those paths on local SQLite.
-function sqliteBinding(db) {
-  function prepare(query, args = []) {
-    return {
-      bind: (...values) => prepare(query, values),
-      first: async () => db.prepare(query).get(...args) ?? null,
-      all: async () => ({ success: true, results: db.prepare(query).all(...args) }),
-      raw: async () => {
-        const statement = db.prepare(query);
-        statement.setReturnArrays(true);
-        return statement.all(...args);
-      },
-      run: () => ({ success: true, meta: db.prepare(query).run(...args) }),
-    };
-  }
-  return {
-    prepare,
-    async batch(statements) {
-      db.exec("BEGIN");
-      try {
-        const results = statements.map(statement => statement.run());
-        db.exec("COMMIT");
-        return results;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
-}
-
 const secret = "fixture-client-secret";
 const shop = "fixture.myshopify.com";
 const appUrl = "https://app.example";
